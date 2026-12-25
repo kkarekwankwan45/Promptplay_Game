@@ -29,7 +29,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #f3eeea;
+      background: #d8ecfa;
       font-family: 'Mitr', sans-serif;
       color: #4a322c;
       touch-action: none;
@@ -778,6 +778,7 @@
     import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
     import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
     // =========================================================================
@@ -787,156 +788,76 @@
       ctx: null,
       muted: false,
       ensure() {
-        try {
-          if (!this.ctx) {
-            const AC = window.AudioContext || window.webkitAudioContext;
-            if (AC) this.ctx = new AC();
-          }
-          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-        } catch (_) {}
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
       },
-      playLockTick() {
+      tone(freqStart, freqEnd, dur, type = 'sine', vol = 0.14, delay = 0) {
         if (this.muted) return;
         this.ensure();
         if (!this.ctx) return;
-        const t = this.ctx.currentTime;
+        const now = this.ctx.currentTime + delay;
         const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(1420, t);
-        osc.frequency.exponentialRampToValueAtTime(2080, t + 0.035);
-        g.gain.setValueAtTime(0.038, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
-        osc.connect(g).connect(this.ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.045);
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now);
+        if (freqEnd !== freqStart) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + dur);
+        }
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
       },
       playDraw() {
-        if (this.muted) return;
-        this.ensure();
-        if (!this.ctx) return;
-        const t = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(135, t);
-        osc.frequency.exponentialRampToValueAtTime(265, t + 0.22);
-        g.gain.setValueAtTime(0.001, t);
-        g.gain.linearRampToValueAtTime(0.055, t + 0.05);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
-        osc.connect(g).connect(this.ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.25);
+        this.tone(240, 380, 0.16, 'triangle', 0.07);
       },
-      playShoot(power = 1) {
-        if (this.muted) return;
-        this.ensure();
-        if (!this.ctx) return;
-        const t = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(340 + power * 180, t);
-        osc.frequency.exponentialRampToValueAtTime(110, t + 0.12);
-        g.gain.setValueAtTime(0.13, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-        osc.connect(g).connect(this.ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.15);
-
-        const len = Math.floor(this.ctx.sampleRate * 0.13);
-        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.28));
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        const flt = this.ctx.createBiquadFilter();
-        flt.type = 'bandpass';
-        flt.frequency.setValueAtTime(1850, t);
-        flt.frequency.exponentialRampToValueAtTime(520, t + 0.12);
-        const ng = this.ctx.createGain();
-        ng.gain.setValueAtTime(0.13, t);
-        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-        src.connect(flt).connect(ng).connect(this.ctx.destination);
-        src.start(t);
+      playShoot(power = 0.7) {
+        const base = 340 + power * 180;
+        this.tone(base, 140, 0.16, 'triangle', 0.14);
+        this.tone(860 + power * 240, 420, 0.09, 'sine', 0.07);
+      },
+      playLockTick() {
+        this.tone(920, 1280, 0.055, 'sine', 0.05);
       },
       playCrystalShatter() {
-        if (this.muted) return;
-        this.ensure();
-        if (!this.ctx) return;
-        const t = this.ctx.currentTime;
-        [1880, 2480, 3150, 3980, 4820].forEach((f, idx) => {
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = 'sine';
-          const delay = idx * 0.014;
-          osc.frequency.setValueAtTime(f * (0.95 + Math.random() * 0.1), t + delay);
-          g.gain.setValueAtTime(0.08, t + delay);
-          g.gain.exponentialRampToValueAtTime(0.001, t + delay + 0.26);
-          osc.connect(g).connect(this.ctx.destination);
-          osc.start(t + delay);
-          osc.stop(t + delay + 0.28);
+        [1046, 1318, 1568, 2093].forEach((f, idx) => {
+          this.tone(f, f * 1.12, 0.18, 'sine', 0.075, idx * 0.028);
         });
       },
       playWoodThud(isBullseye = false) {
-        if (this.muted) return;
-        this.ensure();
-        if (!this.ctx) return;
-        const t = this.ctx.currentTime;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(165, t);
-        osc.frequency.exponentialRampToValueAtTime(58, t + 0.11);
-        g.gain.setValueAtTime(0.22, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
-        osc.connect(g).connect(this.ctx.destination);
-        osc.start(t);
-        osc.stop(t + 0.14);
-
+        this.tone(175, 72, 0.12, 'triangle', 0.16);
         if (isBullseye) {
-          [587.33, 739.99, 880, 1174.66].forEach((f, i) => {
-            const c = this.ctx.createOscillator();
-            const cg = this.ctx.createGain();
-            c.type = 'sine';
-            c.frequency.setValueAtTime(f, t + i * 0.045);
-            cg.gain.setValueAtTime(0.085, t + i * 0.045);
-            cg.gain.exponentialRampToValueAtTime(0.001, t + i * 0.045 + 0.3);
-            c.connect(cg).connect(this.ctx.destination);
-            c.start(t + i * 0.045);
-            c.stop(t + i * 0.045 + 0.32);
-          });
+          this.tone(784, 1046, 0.16, 'sine', 0.11, 0.03);
+          this.tone(1046, 1568, 0.24, 'sine', 0.11, 0.09);
         }
       },
-      playSkill(type) {
-        if (this.muted) return;
-        this.ensure();
-        if (!this.ctx) return;
-        const t = this.ctx.currentTime;
-        const base = type === 1 ? 440 : type === 2 ? 523.25 : 392;
-        [1, 1.25, 1.5, 2].forEach((m, i) => {
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = type === 3 ? 'sawtooth' : 'triangle';
-          osc.frequency.setValueAtTime(base * m, t + i * 0.045);
-          osc.frequency.exponentialRampToValueAtTime(base * m * 1.35, t + i * 0.045 + 0.38);
-          g.gain.setValueAtTime(type === 3 ? 0.06 : 0.095, t + i * 0.045);
-          g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.045 + 0.42);
-          osc.connect(g).connect(this.ctx.destination);
-          osc.start(t + i * 0.045);
-          osc.stop(t + i * 0.045 + 0.45);
-        });
+      playSkill(level = 1) {
+        if (level === 1) {
+          [523, 659, 784, 1046].forEach((f, i) => this.tone(f, f * 1.05, 0.2, 'triangle', 0.09, i * 0.04));
+        } else if (level === 2) {
+          [587, 740, 880, 1175, 1480].forEach((f, i) => this.tone(f, f * 1.08, 0.18, 'sine', 0.085, i * 0.035));
+        } else {
+          [392, 523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, f * 1.15, 0.34, 'triangle', 0.11, i * 0.05));
+        }
       }
     };
 
     // =========================================================================
-    // 2. HIGH-CRAFT STORYBOOK MATERIALS, INK OUTLINES & PROCEDURAL TEXTURES
+    // 2. ANIME CEL-SHADED TOON MATERIALS & HAND-PAINTED PROCEDURAL TEXTURES
     // =========================================================================
-    function createStorybookToonMap() {
+    const TOON_GRADIENT = (function buildToonGradient() {
       const data = new Uint8Array([
-        132, 122, 120, 255,
-        192, 186, 184, 255,
-        236, 232, 230, 255,
+        118, 118, 118, 255,
+        175, 175, 175, 255,
+        226, 226, 226, 255,
         255, 255, 255, 255
       ]);
       const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
@@ -945,156 +866,46 @@
       tex.generateMipmaps = false;
       tex.needsUpdate = true;
       return tex;
-    }
-
-    const TOON_GRADIENT = createStorybookToonMap();
-    const INK_MAT = new THREE.MeshBasicMaterial({ color: 0x4a322c, side: THREE.BackSide });
+    })();
 
     function toonMat(opts = {}) {
-      return new THREE.MeshToonMaterial({ gradientMap: TOON_GRADIENT, ...opts });
+      return new THREE.MeshToonMaterial({
+        gradientMap: TOON_GRADIENT,
+        ...opts
+      });
     }
+
+    const OUTLINE_MAT = new THREE.MeshBasicMaterial({
+      color: 0x4a322c,
+      side: THREE.BackSide
+    });
 
     function addOutline(mesh, scale = 1.045) {
-      const o = new THREE.Mesh(mesh.geometry, INK_MAT);
-      o.scale.setScalar(scale);
-      mesh.add(o);
-      return o;
+      if (!mesh || !mesh.geometry) return null;
+      const outline = new THREE.Mesh(mesh.geometry, OUTLINE_MAT);
+      outline.scale.setScalar(scale);
+      mesh.add(outline);
+      return outline;
     }
 
-    // High-Res Hand-Painted Chibi Face Texture (Open Eyes & Blinking)
-    function createChibiFaceTexture(closed = false) {
-      const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 512;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#ffecdf';
-      ctx.fillRect(0, 0, 512, 512);
-
-      // Soft peach-pink blush cheeks
-      const drawBlush = (x, y) => {
-        const g = ctx.createRadialGradient(x, y, 4, x, y, 42);
-        g.addColorStop(0, 'rgba(255, 130, 154, 0.56)');
-        g.addColorStop(1, 'rgba(255, 130, 154, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x, y, 42, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      drawBlush(154, 314);
-      drawBlush(358, 314);
-
-      if (closed) {
-        ctx.strokeStyle = '#4a322c';
-        ctx.lineWidth = 10;
-        ctx.lineCap = 'round';
-        [182, 330].forEach(cx => {
-          ctx.beginPath();
-          ctx.arc(cx, 274, 32, Math.PI * 1.15, Math.PI * 1.85);
-          ctx.stroke();
-        });
-      } else {
-        const drawEye = (cx) => {
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.ellipse(cx, 266, 39, 43, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          const ig = ctx.createLinearGradient(cx, 228, cx, 304);
-          ig.addColorStop(0, '#5a1024');
-          ig.addColorStop(0.5, '#cc2b4d');
-          ig.addColorStop(1, '#ff94b2');
-          ctx.fillStyle = ig;
-          ctx.beginPath();
-          ctx.ellipse(cx, 269, 28, 35, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#3d0917';
-          ctx.beginPath();
-          ctx.ellipse(cx, 267, 13, 17, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(cx - 11, 249, 10.5, 0, Math.PI * 2);
-          ctx.arc(cx + 11, 284, 5.2, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.strokeStyle = '#4a322c';
-          ctx.lineWidth = 10;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.arc(cx, 268, 40, Math.PI * 1.12, Math.PI * 1.88);
-          ctx.stroke();
-        };
-        drawEye(182);
-        drawEye(330);
-      }
-
-      // Cute open chibi smile
-      ctx.fillStyle = '#d95b6a';
-      ctx.beginPath();
-      ctx.arc(256, 336, 20, 0, Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#ff99a8';
-      ctx.beginPath();
-      ctx.arc(256, 347, 11, Math.PI, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#4a322c';
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.arc(256, 336, 20, 0, Math.PI);
-      ctx.closePath();
-      ctx.stroke();
-
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    }
-
-    // Pastel Pink Hair Texture with Anime Angel-Ring Highlight & Strands
-    function createHairTexture() {
-      const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 512;
-      const ctx = c.getContext('2d');
-      const g = ctx.createLinearGradient(0, 0, 0, 512);
-      g.addColorStop(0, '#f8b1c6');
-      g.addColorStop(0.32, '#f49bb4');
-      g.addColorStop(0.42, '#ffd4e2');
-      g.addColorStop(0.5, '#f49bb4');
-      g.addColorStop(1, '#e37e9d');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 512, 512);
-
-      ctx.strokeStyle = 'rgba(186, 86, 118, 0.22)';
-      ctx.lineWidth = 2;
-      for (let x = 0; x < 512; x += 9) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + (Math.random() - 0.5) * 6, 512);
-        ctx.stroke();
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    }
-
-    // Wood Bark Texture
     function createBarkTexture() {
       const c = document.createElement('canvas');
       c.width = 256;
       c.height = 256;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#8b634b';
+      ctx.fillStyle = '#8b6149';
       ctx.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 65; i++) {
-        ctx.strokeStyle = i % 2 === 0 ? '#6e4b38' : '#a3775c';
-        ctx.lineWidth = 2 + Math.random() * 4;
+      for (let i = 0; i < 48; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(74, 46, 34, 0.35)' : 'rgba(176, 130, 96, 0.28)';
+        ctx.fillRect(Math.random() * 256, 0, 3 + Math.random() * 7, 256);
+      }
+      ctx.strokeStyle = 'rgba(62, 38, 28, 0.45)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 18; i++) {
         const x = Math.random() * 256;
         ctx.beginPath();
         ctx.moveTo(x, 0);
-        ctx.bezierCurveTo(x + 8, 85, x - 8, 170, x, 256);
+        ctx.bezierCurveTo(x + 8, 85, x - 8, 170, x + 4, 256);
         ctx.stroke();
       }
       const tex = new THREE.CanvasTexture(c);
@@ -1103,19 +914,18 @@
       return tex;
     }
 
-    // Tree Ring End-Cap Texture (for Stumps & Stacked Logs)
     function createTreeRingTexture() {
       const c = document.createElement('canvas');
       c.width = 256;
       c.height = 256;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#e6c99e';
+      ctx.fillStyle = '#d7b389';
       ctx.fillRect(0, 0, 256, 256);
-      for (let r = 16; r < 120; r += 16) {
-        ctx.strokeStyle = 'rgba(145, 102, 68, 0.55)';
-        ctx.lineWidth = 3;
+      for (let r = 112; r >= 10; r -= 14) {
         ctx.beginPath();
         ctx.arc(128, 128, r, 0, Math.PI * 2);
+        ctx.strokeStyle = r % 28 === 0 ? '#a97f56' : '#c39a6e';
+        ctx.lineWidth = 3;
         ctx.stroke();
       }
       const tex = new THREE.CanvasTexture(c);
@@ -1123,82 +933,457 @@
       return tex;
     }
 
-    // Hand-Painted Valley Meadow Texture (Lush Grass + Winding Main Path + Distant Branch Path)
     function createDioramaGroundTexture() {
+      const W = 1024, H = 1024;
       const c = document.createElement('canvas');
-      c.width = 1024;
-      c.height = 1024;
+      c.width = W;
+      c.height = H;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#97ca68';
-      ctx.fillRect(0, 0, 1024, 1024);
 
-      // Painterly grass patches across the wide valley
-      for (let i = 0; i < 2400; i++) {
-        ctx.fillStyle = i % 3 === 0 ? '#84ba58' : (i % 3 === 1 ? '#aedb7c' : '#8ec460');
+      // Base Lush Pastel Anime Meadow
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#89c469');
+      bg.addColorStop(0.5, '#99cf6c');
+      bg.addColorStop(1, '#82be60');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Soft Hand-Painted Grass Patches
+      for (let i = 0; i < 420; i++) {
+        const x = Math.random() * W;
+        const y = Math.random() * H;
+        const r = 14 + Math.random() * 38;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(116, 176, 72, 0.25)' : 'rgba(182, 224, 118, 0.22)';
         ctx.beginPath();
-        ctx.ellipse(
-          Math.random() * 1024,
-          Math.random() * 1024,
-          6 + Math.random() * 18,
-          3 + Math.random() * 8,
-          Math.random() * Math.PI,
-          0,
-          Math.PI * 2
-        );
+        ctx.ellipse(x, y, r, r * 0.65, Math.random() * Math.PI, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // World [-75, 75] maps to [0, 1024] -> scale = 1024 / 150 = 6.8267 px/m
-      const toPxX = (wx) => 512 + wx * (1024 / 150);
-      const toPxZ = (wz) => 512 + wz * (1024 / 150);
+      // Helper: convert world (x, z) on 150x150 terrain to canvas pixel
+      const toCanvas = (wx, wz) => [
+        (wx / 150 + 0.5) * W,
+        (wz / 150 + 0.5) * H
+      ];
 
-      // Distant left curving valley path (visible in far mid-left background)
-      const drawDistantPath = (width, color) => {
+      // Main Winding Sandy Shrine Path
+      const drawPath = (widthPx, color) => {
         ctx.strokeStyle = color;
-        ctx.lineWidth = width;
+        ctx.lineWidth = widthPx;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(toPxX(-1.5), toPxZ(-12));
-        ctx.bezierCurveTo(toPxX(-8), toPxZ(-15), toPxX(-13), toPxZ(-22), toPxX(-10), toPxZ(-32));
+        for (let z = 20; z >= -14; z -= 0.5) {
+          const x = Math.sin(z * 0.25) * 0.8;
+          const [px, py] = toCanvas(x, z);
+          if (z === 20) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        // Curve gently toward the hilltop shrine stairs on back-right
+        const [sx, sy] = toCanvas(5.4, -14.8);
+        ctx.lineTo(sx, sy);
         ctx.stroke();
       };
-      drawDistantPath(26, '#84aa5a');
-      drawDistantPath(18, '#dec293');
 
-      // Main winding sandy dirt path: foreground -> Miko -> Torii -> Stone Stairs to Main Shrine
-      const drawMainPath = (width, color) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
+      drawPath(36, '#b59a6e');
+      drawPath(29, '#dec194');
+      drawPath(21, '#e8cfa6');
+
+      // Subtle pebbles along the sandy path
+      for (let i = 0; i < 240; i++) {
+        const z = 18 - Math.random() * 32;
+        const x = Math.sin(z * 0.25) * 0.8 + (Math.random() - 0.5) * 3.2;
+        const [px, py] = toCanvas(x, z);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(155, 120, 82, 0.4)' : 'rgba(255, 244, 222, 0.5)';
         ctx.beginPath();
-        ctx.moveTo(toPxX(-1.8), toPxZ(18));
-        ctx.bezierCurveTo(toPxX(-0.5), toPxZ(11), toPxX(0.9), toPxZ(4.5), toPxX(-0.6), toPxZ(-1.5));
-        ctx.bezierCurveTo(toPxX(-1.4), toPxZ(-5.2), toPxX(0.4), toPxZ(-8.8), toPxX(0.2), toPxZ(-11.8));
-        ctx.bezierCurveTo(toPxX(0.4), toPxZ(-13.8), toPxX(3.5), toPxZ(-14.6), toPxX(7.5), toPxZ(-17.8));
-        ctx.stroke();
-      };
-      drawMainPath(44, '#7ea454');
-      drawMainPath(36, '#d9b98b');
-      drawMainPath(26, '#e6cba1');
-
-      // Subtle earth bank texture on far left slope
-      const bankGrad = ctx.createLinearGradient(toPxX(-15), 0, toPxX(-7.5), 0);
-      bankGrad.addColorStop(0, 'rgba(146, 114, 84, 0.35)');
-      bankGrad.addColorStop(0.5, 'rgba(165, 132, 98, 0.28)');
-      bankGrad.addColorStop(1, 'rgba(146, 114, 84, 0)');
-      ctx.fillStyle = bankGrad;
-      ctx.fillRect(toPxX(-15), toPxZ(-4), toPxX(-7.5) - toPxX(-15), toPxZ(14) - toPxZ(-4));
-
-      // Sandy pebble speckles along main path
-      for (let i = 0; i < 420; i++) {
-        const wz = 14 - Math.random() * 29;
-        const wx = Math.sin(wz * 0.25) * 0.8 + (Math.random() - 0.5) * 3.8;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(162, 126, 84, 0.38)' : 'rgba(255, 245, 224, 0.42)';
-        ctx.beginPath();
-        ctx.arc(toPxX(wx), toPxZ(wz), 1.4 + Math.random() * 2.5, 0, Math.PI * 2);
+        ctx.arc(px, py, 1.5 + Math.random() * 2.5, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function createDappledLightTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 256, 256);
+      const blobs = [
+        [128, 128, 92, 0.55],
+        [96, 108, 52, 0.42],
+        [162, 134, 48, 0.4],
+        [122, 162, 44, 0.36]
+      ];
+      blobs.forEach(([x, y, r, a]) => {
+        const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+        g.addColorStop(0, `rgba(255,255,255,${a})`);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createMoteTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.45, 'rgba(255,248,220,0.65)');
+      g.addColorStop(1, 'rgba(255,248,220,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createChibiFaceTexture(isBlink = false) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+
+      // Warm luminous chibi skin base with soft forehead shading
+      const skinGrad = ctx.createLinearGradient(0, 0, 0, 512);
+      skinGrad.addColorStop(0, '#ffe3d2');
+      skinGrad.addColorStop(0.28, '#ffefe4');
+      skinGrad.addColorStop(1, '#ffe6d8');
+      ctx.fillStyle = skinGrad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Soft Rosy Anime Cheeks + Tiny Glossy Highlight Dots
+      [130, 382].forEach(cx => {
+        const blush = ctx.createRadialGradient(cx, 330, 6, cx, 330, 58);
+        blush.addColorStop(0, 'rgba(255, 118, 154, 0.56)');
+        blush.addColorStop(0.65, 'rgba(255, 146, 174, 0.22)');
+        blush.addColorStop(1, 'rgba(255, 146, 174, 0)');
+        ctx.fillStyle = blush;
+        ctx.beginPath();
+        ctx.arc(cx, 330, 58, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle anime cheek gloss slashes
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, 326);
+        ctx.lineTo(cx - 4, 332);
+        ctx.moveTo(cx + 4, 326);
+        ctx.lineTo(cx + 12, 332);
+        ctx.stroke();
+      });
+
+      // Delicate Eyebrows
+      [168, 344].forEach((ex, idx) => {
+        const dir = idx === 0 ? 1 : -1;
+        ctx.strokeStyle = '#b95a7a';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(ex - 30 * dir, 198);
+        ctx.quadraticCurveTo(ex, 186, ex + 26 * dir, 196);
+        ctx.stroke();
+      });
+
+      // Sparkling High-Detail Anime Eyes
+      [168, 344].forEach((ex, idx) => {
+        const side = idx === 0 ? -1 : 1;
+        if (isBlink) {
+          ctx.strokeStyle = '#4a2428';
+          ctx.lineWidth = 12;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(ex, 270, 38, Math.PI * 1.12, Math.PI * 1.88);
+          ctx.stroke();
+        } else {
+          // Soft sclera with top shadow
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.ellipse(ex, 266, 46, 54, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          const sclShadow = ctx.createLinearGradient(ex, 212, ex, 248);
+          sclShadow.addColorStop(0, 'rgba(176, 154, 184, 0.45)');
+          sclShadow.addColorStop(1, 'rgba(176, 154, 184, 0)');
+          ctx.fillStyle = sclShadow;
+          ctx.beginPath();
+          ctx.ellipse(ex, 266, 46, 54, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Ruby-Sakura Gradient Iris
+          const ig = ctx.createLinearGradient(ex, 216, ex, 316);
+          ig.addColorStop(0, '#440e22');
+          ig.addColorStop(0.38, '#a41f46');
+          ig.addColorStop(0.74, '#f05a84');
+          ig.addColorStop(1, '#ffc2d6');
+          ctx.fillStyle = ig;
+          ctx.beginPath();
+          ctx.ellipse(ex, 270, 36, 46, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Luminous Lower Crescent Glow inside Iris
+          ctx.fillStyle = 'rgba(255, 224, 236, 0.65)';
+          ctx.beginPath();
+          ctx.ellipse(ex, 294, 24, 14, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Deep Pupil
+          ctx.fillStyle = '#330a18';
+          ctx.beginPath();
+          ctx.ellipse(ex, 268, 16, 22, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Primary + Secondary Sparkling Anime Catchlights
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ex - 14, 244, 13, 0, Math.PI * 2);
+          ctx.arc(ex + 15, 288, 6.5, 0, Math.PI * 2);
+          ctx.arc(ex + 14, 246, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Star-shaped twinkle inside eye
+          ctx.fillStyle = '#fff5d6';
+          ctx.beginPath();
+          ctx.moveTo(ex - 12, 286);
+          ctx.lineTo(ex - 9, 292);
+          ctx.lineTo(ex - 3, 295);
+          ctx.lineTo(ex - 9, 298);
+          ctx.lineTo(ex - 12, 304);
+          ctx.lineTo(ex - 15, 298);
+          ctx.lineTo(ex - 21, 295);
+          ctx.lineTo(ex - 15, 292);
+          ctx.closePath();
+          ctx.fill();
+
+          // Thick Sculpted Upper Eyelash + Wing Tip
+          ctx.strokeStyle = '#3e1e22';
+          ctx.lineWidth = 12;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(ex, 262, 46, Math.PI * 1.1, Math.PI * 1.9);
+          ctx.stroke();
+
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(ex + side * 40, 246);
+          ctx.lineTo(ex + side * 52, 239);
+          ctx.stroke();
+
+          // Delicate Lower Lid Line
+          ctx.strokeStyle = 'rgba(74, 36, 40, 0.45)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(ex, 270, 44, Math.PI * 0.25, Math.PI * 0.75);
+          ctx.stroke();
+        }
+      });
+
+      // Tiny Cute Nose Highlight
+      ctx.fillStyle = '#df9f90';
+      ctx.beginPath();
+      ctx.arc(256, 316, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cheerful Open Chibi Smile with Tongue Gradient
+      ctx.fillStyle = '#e56878';
+      ctx.beginPath();
+      ctx.arc(256, 354, 26, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ff9cab';
+      ctx.beginPath();
+      ctx.ellipse(256, 369, 15, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#5c2d28';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(256, 354, 26, 0.08 * Math.PI, 0.92 * Math.PI);
+      ctx.closePath();
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createHairTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, '#fbb8cd');
+      g.addColorStop(0.26, '#f699b8');
+      g.addColorStop(0.36, '#ffe2ed'); // Upper Anime Angel-Ring Halo
+      g.addColorStop(0.44, '#f596b6');
+      g.addColorStop(0.68, '#ec82a6');
+      g.addColorStop(0.74, '#ffd4e4'); // Secondary Silky Highlight
+      g.addColorStop(1, '#d8668e');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Fine Silky Strand Shading
+      for (let x = 4; x < 256; x += 9) {
+        ctx.strokeStyle = x % 18 === 0 ? 'rgba(176, 68, 108, 0.24)' : 'rgba(255, 236, 244, 0.24)';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.bezierCurveTo(x + 4, 85, x - 3, 170, x + 2, 256);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createMikoClothTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, '#fffdf9');
+      g.addColorStop(0.85, '#fff5ee');
+      g.addColorStop(1, '#ffdfe8');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Subtle Woven Silk Sakura Pattern & Golden Trim Band
+      for (let i = 0; i < 12; i++) {
+        const sx = (i * 57 + 22) % 236 + 10;
+        const sy = (i * 43 + 18) % 200 + 16;
+        ctx.fillStyle = 'rgba(244, 155, 180, 0.34)';
+        for (let p = 0; p < 5; p++) {
+          const a = (p / 5) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.ellipse(sx + Math.cos(a) * 6, sy + Math.sin(a) * 6, 4.5, 2.5, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(245, 204, 87, 0.55)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Red & Gold Embroidered Sleeve/Hem Border
+      ctx.fillStyle = '#d94236';
+      ctx.fillRect(0, 232, 256, 24);
+      ctx.fillStyle = '#f5cc57';
+      ctx.fillRect(0, 226, 256, 6);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createWaterfallTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 256, 0);
+      g.addColorStop(0, 'rgba(130, 214, 250, 0.45)');
+      g.addColorStop(0.25, 'rgba(218, 246, 255, 0.92)');
+      g.addColorStop(0.5, 'rgba(155, 224, 255, 0.88)');
+      g.addColorStop(0.75, 'rgba(225, 248, 255, 0.94)');
+      g.addColorStop(1, 'rgba(130, 214, 250, 0.45)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 512);
+
+      for (let i = 0; i < 42; i++) {
+        const x = Math.random() * 240 + 8;
+        const y = Math.random() * 512;
+        const h = 44 + Math.random() * 110;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.72)' : 'rgba(110, 198, 245, 0.42)';
+        ctx.fillRect(x, y, 4 + Math.random() * 8, h);
+        if (y + h > 512) ctx.fillRect(x, 0, 4 + Math.random() * 8, (y + h) - 512);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function createShojiWindowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 84);
+      g.addColorStop(0, '#fff7cc');
+      g.addColorStop(1, '#ffd080');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = '#5c3a2c';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, 122, 122);
+      ctx.lineWidth = 4;
+      for (let i = 32; i < 128; i += 32) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0); ctx.lineTo(i, 128);
+        ctx.moveTo(0, i); ctx.lineTo(128, i);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createMagicCircleTexture(hexColor = '#ff9ec8') {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 512, 512);
+      ctx.translate(256, 256);
+      ctx.strokeStyle = hexColor;
+      ctx.fillStyle = hexColor;
+      ctx.shadowColor = hexColor;
+      ctx.shadowBlur = 12;
+
+      // Outer & Inner Rings
+      [226, 208, 152, 92].forEach((r, idx) => {
+        ctx.lineWidth = idx === 0 ? 7 : 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+
+      // 5-Petal Sakura Star
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      for (let i = 0; i <= 5; i++) {
+        const ang = (i * 2 * Math.PI * 2) / 5 - Math.PI / 2;
+        const x = Math.cos(ang) * 204;
+        const y = Math.sin(ang) * 204;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Decorative Sakura Petal Motifs around Ring
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        ctx.save();
+        ctx.rotate(a);
+        ctx.beginPath();
+        ctx.ellipse(0, -180, 9, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       const tex = new THREE.CanvasTexture(c);
@@ -1206,26 +1391,25 @@
       return tex;
     }
 
-    // Crisp Concentric Archery Bullseye Texture
     function createBullseyeTexture() {
       const c = document.createElement('canvas');
       c.width = 512;
       c.height = 512;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#d9b98b';
+      ctx.fillStyle = '#fffaf0';
       ctx.fillRect(0, 0, 512, 512);
 
       const rings = [
-        { r: 244, col: '#f5efe6' },
-        { r: 202, col: '#4882b8' },
-        { r: 154, col: '#f5efe6' },
-        { r: 108, col: '#e04a3a' },
-        { r: 58, col: '#f5cc57' }
+        [244, '#f7efe3'],
+        [200, '#4f86c6'],
+        [146, '#e24c3f'],
+        [92, '#f5c84c'],
+        [42, '#e24c3f']
       ];
-      rings.forEach(({ r, col }) => {
-        ctx.fillStyle = col;
+      rings.forEach(([r, col]) => {
         ctx.beginPath();
         ctx.arc(256, 256, r, 0, Math.PI * 2);
+        ctx.fillStyle = col;
         ctx.fill();
         ctx.strokeStyle = '#4a322c';
         ctx.lineWidth = 6;
@@ -1237,144 +1421,136 @@
       return tex;
     }
 
-    // Ornate Anime Magic Circle Texture
-    function createMagicCircleTexture(hexColor = '#f49bb4') {
-      const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 512;
-      const ctx = c.getContext('2d');
-      ctx.clearRect(0, 0, 512, 512);
-
-      ctx.strokeStyle = hexColor;
-      ctx.shadowColor = hexColor;
-      ctx.shadowBlur = 14;
-
-      [234, 212, 162, 146, 78].forEach((r, idx) => {
-        ctx.lineWidth = idx % 2 === 0 ? 6 : 3;
-        ctx.beginPath();
-        ctx.arc(256, 256, r, 0, Math.PI * 2);
-        ctx.stroke();
-      });
-
-      ctx.lineWidth = 4.5;
-      for (let t = 0; t < 2; t++) {
-        ctx.beginPath();
-        for (let i = 0; i < 4; i++) {
-          const ang = (i * 2 * Math.PI) / 3 + (t * Math.PI) / 3 - Math.PI / 2;
-          const x = 256 + Math.cos(ang) * 208;
-          const y = 256 + Math.sin(ang) * 208;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.closePath();
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = '#ffffff';
-      for (let i = 0; i < 12; i++) {
-        const ang = (i / 12) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.arc(256 + Math.cos(ang) * 188, 256 + Math.sin(ang) * 188, 6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    }
-
-    // Dappled Sunlight Ground Pool Texture
-    function createDappledLightTexture() {
-      const c = document.createElement('canvas');
-      c.width = 256;
-      c.height = 256;
-      const ctx = c.getContext('2d');
-      ctx.clearRect(0, 0, 256, 256);
-      const blobs = [
-        [128, 128, 92, 0.55],
-        [92, 102, 54, 0.45],
-        [164, 140, 62, 0.42],
-        [114, 166, 46, 0.35],
-        [152, 90, 40, 0.35]
-      ];
-      blobs.forEach(([x, y, r, a]) => {
-        const g = ctx.createRadialGradient(x, y, 4, x, y, r);
-        g.addColorStop(0, `rgba(255, 250, 232, ${a})`);
-        g.addColorStop(0.6, `rgba(255, 240, 200, ${a * 0.45})`);
-        g.addColorStop(1, 'rgba(255, 240, 200, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    }
-
-    // Soft Glowing Dust Mote Texture
-    function createMoteTexture() {
-      const c = document.createElement('canvas');
-      c.width = 64;
-      c.height = 64;
-      const ctx = c.getContext('2d');
-      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-      g.addColorStop(0, 'rgba(255, 255, 245, 1)');
-      g.addColorStop(0.4, 'rgba(255, 242, 198, 0.65)');
-      g.addColorStop(1, 'rgba(255, 242, 198, 0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 64, 64);
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    }
-
     // =========================================================================
-    // 3. THREE.JS CORE SCENE, RENDERER, POST-PROCESSING & STUDIO BACKDROP
+    // 3. THREE.JS CORE SCENE, RENDERER, POST-PROCESSING & SKY
     // =========================================================================
     const canvas = document.getElementById('canvas3d');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.88;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xd8ecfa, 42, 124);
+    scene.fog = new THREE.Fog(0xd8ecfa, 34, 118);
 
-    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 240);
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 220);
     camera.position.set(7.8, 5.1, 12.2);
 
-    const orbitControls = new OrbitControls(camera, renderer.domElement);
+    const orbitControls = new OrbitControls(camera, canvas);
+    orbitControls.enabled = false;
     orbitControls.enableDamping = true;
     orbitControls.dampingFactor = 0.08;
-    orbitControls.minDistance = 2.4;
-    orbitControls.maxDistance = 42;
-    orbitControls.maxPolarAngle = Math.PI * 0.485;
-    orbitControls.target.set(0, 1.6, -2.5);
-    orbitControls.enabled = false;
+    orbitControls.target.set(0, 1.8, 1.5);
+    orbitControls.minDistance = 4.2;
+    orbitControls.maxDistance = 32;
+    orbitControls.maxPolarAngle = Math.PI * 0.48;
 
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
+
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.18, // gentle soft bloom strength
-      0.46, // soft wide radius
-      1.15  // high threshold to avoid glare
+      0.24, // crisp selective anime bloom
+      0.52, // soft luminous halo radius
+      1.05  // preserves pastel clarity without glare
     );
     composer.addPass(bloomPass);
+
+    // Custom Anime Color Grading, Soft Vignette & Dynamic Impact Chromatic Aberration Pass
+    const animeGradeShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uChroma: { value: 0.0 },
+        uVignette: { value: 0.22 },
+        uSaturation: { value: 1.12 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform float uChroma;
+        uniform float uVignette;
+        uniform float uSaturation;
+        varying vec2 vUv;
+        void main() {
+          vec2 center = vUv - 0.5;
+          float dist = length(center);
+          vec2 dir = dist > 0.0001 ? center / dist : vec2(0.0);
+          float shift = uChroma * dist * 0.022;
+
+          float r = texture2D(tDiffuse, vUv + dir * shift).r;
+          float g = texture2D(tDiffuse, vUv).g;
+          float b = texture2D(tDiffuse, vUv - dir * shift).b;
+          vec3 col = vec3(r, g, b);
+
+          float luma = dot(col, vec3(0.299, 0.587, 0.114));
+          col = mix(vec3(luma), col, uSaturation);
+
+          float vig = smoothstep(0.95, 0.32, dist);
+          col *= mix(1.0 - uVignette, 1.0, vig);
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    };
+    const gradePass = new ShaderPass(animeGradeShader);
+    composer.addPass(gradePass);
     composer.addPass(new OutputPass());
 
-    // Bright Anime Countryside Sky Dome (Always visible)
+    // Procedural PMREM Reflection Environment (Makes Crystal Chalices & Gems Sparkle!)
+    (function buildProceduralEnvMap() {
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const envScene = new THREE.Scene();
+        const envGeo = new THREE.SphereGeometry(20, 20, 14);
+        const envMat = new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          vertexShader: `
+            varying vec3 vPos;
+            void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+          `,
+          fragmentShader: `
+            varying vec3 vPos;
+            void main() {
+              vec3 d = normalize(vPos);
+              vec3 sky = mix(vec3(0.96, 0.94, 0.98), vec3(0.45, 0.78, 0.98), smoothstep(-0.1, 0.65, d.y));
+              vec3 ground = vec3(0.55, 0.74, 0.45);
+              vec3 col = mix(ground, sky, smoothstep(-0.15, 0.08, d.y));
+              float sun = pow(max(dot(d, normalize(vec3(0.55, 0.72, 0.42))), 0.0), 32.0);
+              col += vec3(1.8, 1.65, 1.3) * sun;
+              gl_FragColor = vec4(col, 1.0);
+            }
+          `
+        });
+        envScene.add(new THREE.Mesh(envGeo, envMat));
+        scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+        envGeo.dispose();
+        envMat.dispose();
+        pmrem.dispose();
+      } catch (_) {}
+    })();
+
+    // Bright Anime Countryside Sky Dome with Sun/Moon Halo & Twinkling Night Stars
     const skyUniforms = {
       uTopColor: { value: new THREE.Color(0x5da9e9) },
       uMidColor: { value: new THREE.Color(0x9bd3f7) },
-      uBotColor: { value: new THREE.Color(0xe6f4fc) }
+      uBotColor: { value: new THREE.Color(0xe6f4fc) },
+      uSunDir: { value: new THREE.Vector3(16, 26, 12).normalize() },
+      uSunColor: { value: new THREE.Color(0xfff7dc) },
+      uNightMix: { value: 0.0 },
+      uTime: { value: 0.0 }
     };
     const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(155, 28, 18),
+      new THREE.SphereGeometry(155, 32, 22),
       new THREE.ShaderMaterial({
         uniforms: skyUniforms,
         side: THREE.BackSide,
@@ -1392,11 +1568,38 @@
           uniform vec3 uTopColor;
           uniform vec3 uMidColor;
           uniform vec3 uBotColor;
+          uniform vec3 uSunDir;
+          uniform vec3 uSunColor;
+          uniform float uNightMix;
+          uniform float uTime;
           varying vec3 vWorldPos;
+
+          float hash31(vec3 p) {
+            p = fract(p * vec3(443.897, 441.423, 437.195));
+            p += dot(p, p.yzx + 19.19);
+            return fract((p.x + p.y) * p.z);
+          }
+
           void main() {
-            float h = normalize(vWorldPos).y;
+            vec3 dir = normalize(vWorldPos);
+            float h = dir.y;
             vec3 col = mix(uBotColor, uMidColor, smoothstep(-0.08, 0.22, h));
             col = mix(col, uTopColor, smoothstep(0.18, 0.72, h));
+
+            float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+            float halo = pow(sunDot, 10.0) * 0.26 + pow(sunDot, 64.0) * 0.42;
+            float disc = smoothstep(0.9965, 0.9988, sunDot) * 0.95;
+            col += uSunColor * (halo + disc);
+
+            if (uNightMix > 0.01 && h > 0.06) {
+              vec3 starCell = floor(dir * 135.0);
+              float rnd = hash31(starCell);
+              if (rnd > 0.991) {
+                float twinkle = 0.55 + 0.45 * sin(uTime * 3.2 + rnd * 90.0);
+                col += vec3(0.9, 0.95, 1.0) * twinkle * uNightMix * smoothstep(0.06, 0.35, h) * 0.9;
+              }
+            }
+
             gl_FragColor = vec4(col, 1.0);
           }
         `
@@ -1404,7 +1607,7 @@
     );
     scene.add(skyDome);
 
-    // Soft Pastel Anime Daylight Lighting (แสงอ่อนๆ สบายตา)
+    // Soft Pastel Anime Daylight Lighting
     const hemiLight = new THREE.HemisphereLight(0xf6fbff, 0x97ba7e, 0.78);
     scene.add(hemiLight);
 
@@ -1490,6 +1693,7 @@
 
     function alignSunbeamsToSun() {
       const sunDir = sunLight.position.clone().normalize();
+      skyUniforms.uSunDir.value.copy(sunDir);
       const up = new THREE.Vector3(0, 1, 0);
       const q = new THREE.Quaternion().setFromUnitVectors(up, sunDir);
       sunbeams.forEach((b) => {
@@ -1553,7 +1757,6 @@
 
     // =========================================================================
     // 4. EXPANSIVE 3D ANIME SAKURA SHRINE VALLEY LANDSCAPE
-    //    (Rolling Meadow, Mountains, Fluffy Clouds, Main Shrine Hall & 3-Tier Pagoda)
     // =========================================================================
     const worldGroup = new THREE.Group();
     scene.add(worldGroup);
@@ -1569,37 +1772,28 @@
     const shrineRedMat = toonMat({ color: 0xd84e3c });
     const darkWoodMat = toonMat({ color: 0x4b3834 });
 
-    // Smooth Continuous Terrain Height Function:
-    // Flat playable archery meadow in center, raised hilltop for Main Shrine back-right,
-    // gentle grassy bank on left, and rolling hills surrounding the valley.
     function getTerrainHeight(x, z) {
       let h = 0;
-
-      // Playable core valley stays flat at y = 0
       const coreDistX = Math.max(0, Math.abs(x) - 8.6);
       const coreDistZ = Math.max(0, Math.max(-13.5 - z, z - 12.5));
       const outFactor = Math.min(1, Math.hypot(coreDistX, coreDistZ) / 14);
 
-      // Gentle left meadow embankment (matching left bank in reference scene)
       if (x < -8.2 && z > -10 && z < 14) {
         h += Math.min(1.35, (-8.2 - x) * 0.24);
       }
 
-      // Main Shrine hilltop plateau on back-right around (9.5, -22.5)
       const dShrine = Math.hypot((x - 9.5) / 8.5, (z + 22.5) / 6.2);
       if (dShrine < 1.8) {
         const t = THREE.MathUtils.smoothstep(1.8 - dShrine, 0, 1.15);
         h = Math.max(h, t * 2.55);
       }
 
-      // Pagoda hillside on far-left around (-23, -18)
       const dPagoda = Math.hypot((x + 23.0) / 11.5, (z + 18.0) / 10.5);
       if (dPagoda < 1.8) {
         const t = THREE.MathUtils.smoothstep(1.8 - dPagoda, 0, 1.25);
         h = Math.max(h, t * 5.6);
       }
 
-      // Rolling surrounding countryside hills outside playable valley
       if (outFactor > 0) {
         const hills =
           Math.sin(x * 0.085 + 0.6) * Math.cos(z * 0.075 - 0.4) * 3.4 +
@@ -1611,7 +1805,7 @@
       return h;
     }
 
-    // Open-World Rolling Meadow Ground Mesh (150m x 150m)
+    // Open-World Rolling Meadow Ground Mesh
     const terrainGeo = new THREE.PlaneGeometry(150, 150, 88, 88);
     terrainGeo.rotateX(-Math.PI / 2);
     const tPos = terrainGeo.attributes.position;
@@ -1625,7 +1819,17 @@
     terrainMesh.receiveShadow = true;
     worldGroup.add(terrainMesh);
 
-    // Distant Layered Anime Mountain Ranges (Sage Green -> Misty Blue-Green Horizon)
+    const shojiTex = createShojiWindowTexture();
+    const shojiMat = new THREE.MeshBasicMaterial({ map: shojiTex, color: 0xffe8b6 });
+    const waterfallTex = createWaterfallTexture();
+    const koiList = [];
+    const skyLanterns = [];
+    const spiritButterflies = [];
+    const skyCranes = [];
+    const waterfallMists = [];
+    const hangingShides = [];
+
+    // Distant Layered Anime Mountain Ranges + Majestic Snow-Capped Sacred Peak
     (function buildDistantMountains() {
       const layers = [
         { radius: 66, count: 16, minH: 10, maxH: 18, minR: 13, maxR: 22, color: 0x7cb28c },
@@ -1648,46 +1852,246 @@
           worldGroup.add(peak);
         }
       });
+
+      // Iconic Majestic Snow-Capped Sacred Peak (Mt. Fuji Silhouette in Far Mist)
+      const peakGrp = new THREE.Group();
+      peakGrp.position.set(-14, -2, -104);
+      const fujiBase = new THREE.Mesh(
+        new THREE.ConeGeometry(42, 34, 16, 1, false),
+        new THREE.MeshToonMaterial({ gradientMap: TOON_GRADIENT, color: 0x7da4c4 })
+      );
+      fujiBase.position.y = 17;
+      peakGrp.add(fujiBase);
+
+      const fujiSnow = new THREE.Mesh(
+        new THREE.ConeGeometry(16.2, 13.2, 16),
+        new THREE.MeshToonMaterial({ gradientMap: TOON_GRADIENT, color: 0xf7fbff })
+      );
+      fujiSnow.position.y = 27.6;
+      peakGrp.add(fujiSnow);
+      worldGroup.add(peakGrp);
     })();
 
-    // Sculpted 3D Fluffy White Cumulus Anime Clouds drifting across the sky
-    const clouds = [];
+    // Sacred Cliff Waterfall, Crystal Koi Pond & Arched Vermilion Drum Bridge
+    (function buildWaterfallAndKoiPond() {
+      // Rocky Waterfall Cliff on Far-Left Back Ridge
+      const cliffGrp = new THREE.Group();
+      cliffGrp.position.set(-15.5, 0, -24.5);
+      cliffGrp.rotation.y = 0.52;
+
+      const cliffRockMat = toonMat({ color: 0x8d8c8b });
+      [
+        [-2.8, 3.6, -1.2, 3.8, 7.6, 3.2],
+        [2.8, 3.4, -1.2, 3.6, 7.2, 3.2],
+        [0, 3.9, -2.1, 4.4, 7.8, 2.4]
+      ].forEach(([cx, cy, cz, sx, sy, sz]) => {
+        const cr = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), cliffRockMat);
+        cr.position.set(cx, cy, cz);
+        cr.scale.set(sx * 0.65, sy * 0.58, sz * 0.6);
+        addOutline(cr, 1.03);
+        cliffGrp.add(cr);
+      });
+
+      // Flowing Animated Waterfall Ribbon
+      const wfMat = new THREE.MeshBasicMaterial({
+        map: waterfallTex,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide
+      });
+      const wfMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 7.6), wfMat);
+      wfMesh.position.set(0, 3.85, 0.12);
+      wfMesh.rotation.x = -0.08;
+      cliffGrp.add(wfMesh);
+
+      // Shimmering Mist Puffs at Waterfall Base
+      const mistMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.55
+      });
+      for (let i = 0; i < 9; i++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.65 + (i % 3) * 0.25, 10, 8), mistMat);
+        const px = (i - 4) * 0.48;
+        puff.position.set(px, 0.35 + (i % 2) * 0.25, 0.6 + (i % 3) * 0.28);
+        cliffGrp.add(puff);
+        waterfallMists.push({ mesh: puff, baseY: puff.position.y, phase: i * 0.9 });
+      }
+      worldGroup.add(cliffGrp);
+
+      // Luminous Turquoise Shrine Pond along Left-Mid Valley (safely clear of targets)
+      const pondPos = new THREE.Vector3(-10.2, 0.08, -12.6);
+      const waterMat = new THREE.MeshPhysicalMaterial({
+        color: 0x5fd0eb,
+        emissive: 0x1e607a,
+        emissiveIntensity: 0.22,
+        roughness: 0.08,
+        metalness: 0.1,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        transparent: true,
+        opacity: 0.88
+      });
+      const pondGeo = new THREE.CylinderGeometry(5.6, 5.6, 0.12, 24);
+      const pondMesh = new THREE.Mesh(pondGeo, waterMat);
+      pondMesh.position.copy(pondPos);
+      pondMesh.scale.set(1.05, 1, 1.85);
+      worldGroup.add(pondMesh);
+
+      // Decorative Pond Rim Stones
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const rx = pondPos.x + Math.cos(a) * 5.7;
+        const rz = pondPos.z + Math.sin(a) * 10.1;
+        const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.52 + (i % 3) * 0.16, 0), stoneMat);
+        st.scale.set(1.2, 0.65, 1.0);
+        st.position.set(rx, Math.max(0.18, getTerrainHeight(rx, rz) + 0.18), rz);
+        addOutline(st, 1.05);
+        worldGroup.add(st);
+      }
+
+      // Floating Lily Pads & Blooming Pink Lotus Flowers
+      const padMat = toonMat({ color: 0x56a84a });
+      const lotusMat = toonMat({ color: 0xffa6cb });
+      [
+        [-9.2, -9.2], [-11.4, -11.5], [-8.8, -14.8],
+        [-11.8, -16.2], [-9.8, -18.0], [-12.2, -8.5]
+      ].forEach(([lx, lz], idx) => {
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 12, 1, false, 0.25, Math.PI * 1.85), padMat);
+        pad.position.set(lx, 0.17, lz);
+        pad.rotation.y = idx * 1.3;
+        worldGroup.add(pad);
+        if (idx % 2 === 0) {
+          const lGrp = new THREE.Group();
+          lGrp.position.set(lx, 0.21, lz);
+          for (let p = 0; p < 6; p++) {
+            const pet = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 5), lotusMat);
+            const pa = (p / 6) * Math.PI * 2;
+            pet.position.set(Math.cos(pa) * 0.1, 0.06, Math.sin(pa) * 0.1);
+            pet.rotation.z = -Math.cos(pa) * 0.55;
+            pet.rotation.x = Math.sin(pa) * 0.55;
+            lGrp.add(pet);
+          }
+          const heart = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), toonMat({ color: 0xffe066 }));
+          heart.position.y = 0.09;
+          lGrp.add(heart);
+          worldGroup.add(lGrp);
+        }
+      });
+
+      // Swimming Golden & Red-White Koi Fish
+      const koiColors = [0xff6b3d, 0xffd24c, 0xff92b2, 0xffffff];
+      for (let i = 0; i < 4; i++) {
+        const kg = new THREE.Group();
+        const km = toonMat({ color: koiColors[i] });
+        const body = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 7), km);
+        body.rotation.x = Math.PI / 2;
+        kg.add(body);
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.24, 5), km);
+        tail.rotation.x = -Math.PI / 2;
+        tail.position.z = -0.32;
+        kg.add(tail);
+        worldGroup.add(kg);
+        koiList.push({
+          mesh: kg,
+          tail,
+          cx: pondPos.x + (i % 2 === 0 ? -0.6 : 0.7),
+          cz: pondPos.z + (i - 1.5) * 2.2,
+          rx: 1.8 + (i % 2) * 0.6,
+          rz: 2.6 + (i % 3) * 0.5,
+          speed: 0.55 + i * 0.12,
+          phase: i * 1.7
+        });
+      }
+
+      // Traditional Arched Vermilion Drum Bridge (Taiko-Bashi) over the Shrine Pond
+      const bridgeGrp = new THREE.Group();
+      bridgeGrp.position.set(-10.2, 0.18, -12.6);
+      bridgeGrp.rotation.y = 0.25;
+      const archCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-4.2, 0.0, 0),
+        new THREE.Vector3(-2.1, 1.15, 0),
+        new THREE.Vector3(0, 1.55, 0),
+        new THREE.Vector3(2.1, 1.15, 0),
+        new THREE.Vector3(4.2, 0.0, 0)
+      ]);
+      const deckSteps = 15;
+      for (let s = 0; s <= deckSteps; s++) {
+        const t = s / deckSteps;
+        const pt = archCurve.getPoint(t);
+        const tan = archCurve.getTangent(t);
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 2.2), barkMat);
+        plank.position.copy(pt);
+        plank.rotation.z = Math.atan2(tan.y, tan.x);
+        plank.castShadow = true;
+        addOutline(plank, 1.04);
+        bridgeGrp.add(plank);
+      }
+      [-1.02, 1.02].forEach(rz => {
+        const railCurve = new THREE.CatmullRomCurve3(
+          archCurve.getPoints(8).map(p => new THREE.Vector3(p.x, p.y + 0.88, rz))
+        );
+        const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 20, 0.085, 8, false), shrineRedMat);
+        rail.castShadow = true;
+        addOutline(rail, 1.09);
+        bridgeGrp.add(rail);
+
+        [0, 0.25, 0.5, 0.75, 1.0].forEach(ptT => {
+          const p = archCurve.getPoint(ptT);
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.02, 8), shrineRedMat);
+          post.position.set(p.x, p.y + 0.52, rz);
+          addOutline(post, 1.09);
+          bridgeGrp.add(post);
+
+          const cap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), toonMat({ color: 0xf5cc57 }));
+          cap.position.set(p.x, p.y + 1.06, rz);
+          addOutline(cap, 1.1);
+          bridgeGrp.add(cap);
+        });
+      });
+      worldGroup.add(bridgeGrp);
+    })();
+
+    // Sculpted 3D Fluffy White Cumulus Anime Clouds
     const cloudMat = new THREE.MeshToonMaterial({
       gradientMap: TOON_GRADIENT,
-      color: 0xffffff,
-      fog: false
+      color: 0xffffff
     });
-    (function buildFluffyClouds() {
-      const specs = [
-        [-38, 22, -55, 2.2], [-16, 26, -64, 2.6], [8, 24, -68, 2.1],
-        [34, 21, -56, 2.5], [-46, 17, -26, 2.0], [44, 18, -28, 2.2],
-        [-28, 28, -36, 1.8], [22, 27, -42, 2.3], [0, 31, -48, 2.0],
-        [-52, 20, 8, 2.1], [50, 22, 12, 2.2], [-14, 29, 36, 2.4],
-        [24, 26, 44, 2.1], [-36, 24, -44, 1.7], [38, 25, -46, 1.9]
+    const clouds = [];
+    (function buildAnimeClouds() {
+      const cloudSpecs = [
+        [-38, 22, -46, 1.45, 0.42],
+        [-16, 25, -54, 1.65, 0.34],
+        [8, 23, -50, 1.5, 0.38],
+        [32, 26, -56, 1.75, 0.32],
+        [-48, 19, -34, 1.2, 0.48],
+        [46, 21, -38, 1.35, 0.44],
+        [-4, 29, -68, 2.0, 0.26]
       ];
-      specs.forEach(([cx, cy, cz, sc], idx) => {
+      cloudSpecs.forEach(([cx, cy, cz, sc, speed], idx) => {
         const cg = new THREE.Group();
         cg.position.set(cx, cy, cz);
         cg.scale.setScalar(sc);
-        const puffs = [
-          [0, 0, 0, 2.1], [-1.9, -0.35, 0.2, 1.45], [1.95, -0.3, -0.15, 1.55],
-          [-0.9, 0.75, -0.2, 1.4], [0.95, 0.65, 0.25, 1.35], [3.1, -0.55, 0.1, 1.05], [-3.0, -0.55, -0.1, 1.0]
-        ];
-        puffs.forEach(([px, py, pz, r]) => {
-          const s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), cloudMat);
-          s.position.set(px, py, pz);
-          s.scale.set(1.15, 0.82, 0.85);
-          cg.add(s);
+        [
+          [0, 0.4, 0, 2.3],
+          [-2.0, 0.0, 0.2, 1.7],
+          [2.1, 0.05, -0.1, 1.85],
+          [-0.9, 1.15, -0.2, 1.55],
+          [0.95, 1.0, 0.2, 1.45]
+        ].forEach(([px, py, pz, r]) => {
+          const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 2), cloudMat);
+          puff.position.set(px, py, pz);
+          puff.scale.set(1.25, 0.78, 0.85);
+          cg.add(puff);
         });
-        cg.userData = { speed: 0.22 + (idx % 4) * 0.08, baseY: cy, phase: idx * 1.1 };
+        cg.userData = { speed, baseY: cy, phase: idx * 1.4 };
         scene.add(cg);
         clouds.push(cg);
       });
     })();
 
-    // Wide Stone Staircase & Traditional Japanese Shrine Hall (Back-Right Hilltop!)
+    // Wide Stone Staircase, Ascending Senbon-Torii & Grand Illuminated Shrine Hall (Back-Right Hilltop)
     (function buildMainShrineHall() {
-      // Wide 9-step stone staircase climbing from path up to the hilltop shrine
       const stairGrp = new THREE.Group();
       stairGrp.position.set(5.4, 0, -14.8);
       stairGrp.rotation.y = -0.62;
@@ -1702,7 +2106,6 @@
         addOutline(step, 1.025);
         stairGrp.add(step);
       }
-      // Stone side curbs flanking the staircase
       [-2.05, 2.05].forEach(cx => {
         const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, 5.2), stoneMat);
         curb.position.set(cx, 1.35, -2.1);
@@ -1710,90 +2113,144 @@
         addOutline(curb, 1.03);
         stairGrp.add(curb);
       });
+
+      // Ascending Vermilion Mini-Torii Gates lining the Shrine Stairway
+      [1, 4, 7].forEach((stepIdx) => {
+        const tg = new THREE.Group();
+        tg.position.set(0, stepIdx * 0.28, -stepIdx * 0.52);
+        [-1.65, 1.65].forEach(px => {
+          const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.1, 8), shrineRedMat);
+          pil.position.set(px, 1.55, 0);
+          addOutline(pil, 1.07);
+          tg.add(pil);
+        });
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.22, 0.24), shrineRedMat);
+        topBar.position.y = 3.05;
+        addOutline(topBar, 1.05);
+        tg.add(topBar);
+        const capBar = new THREE.Mesh(new THREE.BoxGeometry(4.45, 0.12, 0.28), darkWoodMat);
+        capBar.position.y = 3.2;
+        tg.add(capBar);
+        const lowBar = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.16, 0.18), shrineRedMat);
+        lowBar.position.y = 2.52;
+        tg.add(lowBar);
+        stairGrp.add(tg);
+      });
+
       worldGroup.add(stairGrp);
 
-      // Grand Main Shrine Building (Haiden/Honden) on the hilltop
       const sg = new THREE.Group();
       const sx = 9.4, sz = -21.2;
       sg.position.set(sx, getTerrainHeight(sx, sz) - 0.1, sz);
       sg.rotation.y = -0.58;
 
-      // Stone base platform
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.9, 5.2), stoneMat);
-      plinth.position.y = 0.45;
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.95, 5.6), stoneMat);
+      plinth.position.y = 0.47;
       plinth.castShadow = true;
       plinth.receiveShadow = true;
       addOutline(plinth, 1.02);
       sg.add(plinth);
 
-      // Wooden veranda & red railings
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.22, 4.8), barkMat);
-      deck.position.y = 1.0;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.24, 5.2), barkMat);
+      deck.position.y = 1.04;
       addOutline(deck, 1.02);
       sg.add(deck);
 
-      // Main Sanctuary Wall & Red Pillars
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.4, 3.4), toonMat({ color: 0xf4ead8 }));
-      wall.position.y = 2.3;
+      // Veranda Wooden Railings
+      [-2.45, 2.45].forEach(rz => {
+        if (rz < 0) return;
+        [-2.3, 2.3].forEach(rx => {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.12), shrineRedMat);
+          rail.position.set(rx, 1.75, rz);
+          sg.add(rail);
+        });
+      });
+
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.5, 3.6), toonMat({ color: 0xf7efe0 }));
+      wall.position.y = 2.35;
       wall.castShadow = true;
       addOutline(wall, 1.02);
       sg.add(wall);
 
-      // Warm Wooden Lattice Doors
-      const door = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.85, 0.14), toonMat({ color: 0x8f4e3a }));
-      door.position.set(0, 2.05, 1.72);
-      addOutline(door, 1.04);
-      sg.add(door);
+      // Warm Glowing Shoji Paper Doors & Side Windows
+      const shojiCenter = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.85), shojiMat);
+      shojiCenter.position.set(0, 2.1, 1.83);
+      sg.add(shojiCenter);
+      [-1.75, 1.75].forEach(wx => {
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.05), shojiMat);
+        win.position.set(wx, 2.35, 1.83);
+        sg.add(win);
+      });
 
-      [[-2.5, 1.75], [-1.1, 1.75], [1.1, 1.75], [2.5, 1.75], [-2.5, -1.75], [2.5, -1.75]].forEach(([px, pz]) => {
-        const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 2.6, 8), shrineRedMat);
-        pil.position.set(px, 2.35, pz);
+      // Golden Shrine Bell (Suzu) + Braided Red-White Rope & Offering Box (Saisen-bako)
+      const saisen = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.65, 0.72), barkMat);
+      saisen.position.set(0, 1.48, 2.05);
+      addOutline(saisen, 1.04);
+      sg.add(saisen);
+
+      const suzuBell = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), toonMat({ color: 0xf5cc57 }));
+      suzuBell.position.set(0, 3.25, 2.05);
+      addOutline(suzuBell, 1.09);
+      sg.add(suzuBell);
+
+      const bellRope = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.45, 8), toonMat({ color: 0xe65242 }));
+      bellRope.position.set(0, 2.45, 2.05);
+      sg.add(bellRope);
+
+      [[-2.6, 1.85], [-1.15, 1.85], [1.15, 1.85], [2.6, 1.85], [-2.6, -1.85], [2.6, -1.85]].forEach(([px, pz]) => {
+        const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 2.65, 8), shrineRedMat);
+        pil.position.set(px, 2.4, pz);
         addOutline(pil, 1.06);
         sg.add(pil);
       });
 
-      // Sweeping Irimoya Curved Roof (Lower Eaves + Upper Hip-Gable Roof + Gold Ridge)
-      const lowerRoof = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 4.9, 1.15, 4), darkRoofMat);
+      // Grand Sweeping Curved Irimoya Roof with Golden Finials
+      const lowerRoof = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 5.25, 1.2, 4), darkRoofMat);
       lowerRoof.rotation.y = Math.PI / 4;
-      lowerRoof.scale.set(1.22, 1, 0.92);
-      lowerRoof.position.y = 4.05;
+      lowerRoof.scale.set(1.25, 1, 0.94);
+      lowerRoof.position.y = 4.12;
       lowerRoof.castShadow = true;
       addOutline(lowerRoof, 1.025);
       sg.add(lowerRoof);
 
-      const upperRoof = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 3.2, 1.7, 4), darkRoofMat);
+      const upperRoof = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 3.4, 1.82, 4), darkRoofMat);
       upperRoof.rotation.y = Math.PI / 4;
-      upperRoof.scale.set(1.3, 1, 0.78);
-      upperRoof.position.y = 5.3;
+      upperRoof.scale.set(1.34, 1, 0.8);
+      upperRoof.position.y = 5.42;
       upperRoof.castShadow = true;
       addOutline(upperRoof, 1.025);
       sg.add(upperRoof);
 
-      const ridge = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.28, 0.34), toonMat({ color: 0x3b444a }));
-      ridge.position.y = 6.12;
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.3, 0.36), toonMat({ color: 0x3b444a }));
+      ridge.position.y = 6.26;
       addOutline(ridge, 1.04);
       sg.add(ridge);
 
-      [-2.15, 2.15].forEach(gx => {
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.42), toonMat({ color: 0xe6be5a }));
-        cap.position.set(gx, 6.22, 0);
+      [-2.35, 2.35].forEach(gx => {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.46), toonMat({ color: 0xf5cc57 }));
+        cap.position.set(gx, 6.4, 0);
+        addOutline(cap, 1.08);
         sg.add(cap);
       });
+
+      const shrineGlow = new THREE.PointLight(0xffd996, 1.1, 12, 1.6);
+      shrineGlow.position.set(0, 2.6, 2.5);
+      sg.add(shrineGlow);
 
       worldGroup.add(sg);
     })();
 
-    // Distant 3-Tier Japanese Pagoda on Far-Left Hillside (matching upper-left silhouette!)
+    // Distant 3-Tier Illuminated Japanese Pagoda on Far-Left Hillside
     (function buildDistantPagoda() {
       const pg = new THREE.Group();
       const px = -22.5, pz = -17.0;
       pg.position.set(px, getTerrainHeight(px, pz) - 0.2, pz);
-      pg.scale.setScalar(1.35);
+      pg.scale.setScalar(1.42);
 
       const tiers = [
-        { y: 0.7, bodyW: 2.3, roofW: 3.4, h: 1.35 },
-        { y: 2.35, bodyW: 1.85, roofW: 2.85, h: 1.2 },
-        { y: 3.85, bodyW: 1.45, roofW: 2.35, h: 1.1 }
+        { y: 0.7, bodyW: 2.3, roofW: 3.55, h: 1.35 },
+        { y: 2.35, bodyW: 1.85, roofW: 2.95, h: 1.2 },
+        { y: 3.85, bodyW: 1.45, roofW: 2.45, h: 1.1 }
       ];
       tiers.forEach(t => {
         const body = new THREE.Mesh(new THREE.BoxGeometry(t.bodyW, t.h, t.bodyW), shrineRedMat);
@@ -1801,47 +2258,67 @@
         addOutline(body, 1.03);
         pg.add(body);
 
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(t.roofW * 0.78, 0.9, 4), darkRoofMat);
+        // Glowing Pagoda Windows on Front & Side
+        const winFront = new THREE.Mesh(new THREE.PlaneGeometry(t.bodyW * 0.48, t.h * 0.52), shojiMat);
+        winFront.position.set(0, t.y, t.bodyW * 0.51);
+        pg.add(winFront);
+
+        const winSide = new THREE.Mesh(new THREE.PlaneGeometry(t.bodyW * 0.48, t.h * 0.52), shojiMat);
+        winSide.rotation.y = Math.PI / 2;
+        winSide.position.set(t.bodyW * 0.51, t.y, 0);
+        pg.add(winSide);
+
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(t.roofW * 0.8, 0.92, 4), darkRoofMat);
         roof.rotation.y = Math.PI / 4;
         roof.position.y = t.y + t.h * 0.5 + 0.35;
         addOutline(roof, 1.03);
         pg.add(roof);
       });
 
-      // Tall Bronze Spire (Sōrin)
-      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.11, 1.85, 6), toonMat({ color: 0x6c6860 }));
-      spire.position.y = 5.75;
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.12, 2.0, 6), toonMat({ color: 0xf5cc57 }));
+      spire.position.y = 5.85;
+      addOutline(spire, 1.1);
       pg.add(spire);
 
       worldGroup.add(pg);
     })();
 
-    // Small Traditional Valley Pavilion tucked in the distant mid-left valley
-    (function buildDistantPavilion() {
-      const vg = new THREE.Group();
-      const vx = -10.5, vz = -28.0;
-      vg.position.set(vx, getTerrainHeight(vx, vz) - 0.1, vz);
-      vg.rotation.y = 0.35;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.5, 2.2), toonMat({ color: 0xdccbb4 }));
-      body.position.y = 0.75;
-      addOutline(body, 1.03);
-      vg.add(body);
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(2.4, 1.2, 4), darkRoofMat);
+    // Small Traditional Valley Pavilion
+    (function buildValleyPavilion() {
+      const pav = new THREE.Group();
+      const vx = -11.6, vz = -20.5;
+      pav.position.set(vx, getTerrainHeight(vx, vz) - 0.1, vz);
+      pav.rotation.y = 0.35;
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.42, 2.9), stoneMat);
+      base.position.y = 0.21;
+      addOutline(base, 1.03);
+      pav.add(base);
+
+      [[-1.05, -1.05], [1.05, -1.05], [-1.05, 1.05], [1.05, 1.05]].forEach(([px, pz]) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 1.9, 8), shrineRedMat);
+        post.position.set(px, 1.35, pz);
+        addOutline(post, 1.08);
+        pav.add(post);
+      });
+
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(2.65, 1.35, 4), darkRoofMat);
       roof.rotation.y = Math.PI / 4;
-      roof.position.y = 2.0;
+      roof.position.y = 2.85;
       addOutline(roof, 1.03);
-      vg.add(roof);
-      worldGroup.add(vg);
+      pav.add(roof);
+
+      worldGroup.add(pav);
     })();
 
-    // Sculpted Vermilion Torii Gate right along the sandy path (y = 0)
+    // Grand Sculpted Vermilion Torii Gate with Sacred Shimenawa Rope, Shide & Golden Plaque
     (function buildTorii() {
       const g = new THREE.Group();
       g.position.set(0, 0, -9.8);
 
       [-2.25, 2.25].forEach(px => {
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 0.65, 10), stoneMat);
-        base.position.set(px, 0.32, 0);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.68, 10), stoneMat);
+        base.position.set(px, 0.34, 0);
         addOutline(base, 1.07);
         g.add(base);
 
@@ -1850,6 +2327,11 @@
         pillar.castShadow = true;
         addOutline(pillar, 1.07);
         g.add(pillar);
+
+        // Decorative Black Collar Ring (Daiwa) at Top of Pillars
+        const daiwa = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.18, 12), darkWoodMat);
+        daiwa.position.set(px, 5.12, 0);
+        g.add(daiwa);
       });
 
       const nuki = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.34, 0.34), shrineRedMat);
@@ -1858,12 +2340,53 @@
       addOutline(nuki, 1.04);
       g.add(nuki);
 
+      // Ornate Black & Gold Center Name Plaque (Gakuzuka)
+      const plaqueFrame = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.92, 0.18), toonMat({ color: 0xf5cc57 }));
+      plaqueFrame.position.set(0, 4.84, 0.08);
+      addOutline(plaqueFrame, 1.06);
+      g.add(plaqueFrame);
+      const plaqueCore = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.76, 0.2), darkWoodMat);
+      plaqueCore.position.set(0, 4.84, 0.09);
+      g.add(plaqueCore);
+      const plaqueGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), new THREE.MeshBasicMaterial({ color: 0xffd25a }));
+      plaqueGem.position.set(0, 4.84, 0.22);
+      g.add(plaqueGem);
+
+      // Braided Sacred Shimenawa Rope draped beneath Nuki Beam
+      const ropeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-2.12, 4.25, 0.22),
+        new THREE.Vector3(-1.1, 3.88, 0.24),
+        new THREE.Vector3(0, 3.74, 0.26),
+        new THREE.Vector3(1.1, 3.88, 0.24),
+        new THREE.Vector3(2.12, 4.25, 0.22)
+      ]);
+      const ropeMesh = new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 22, 0.11, 8, false), toonMat({ color: 0xe6c47e }));
+      addOutline(ropeMesh, 1.09);
+      g.add(ropeMesh);
+
+      // Hanging White Zig-Zag Shide Paper Streamers
+      const shideMat = toonMat({ color: 0xffffff, side: THREE.DoubleSide });
+      [-1.35, -0.5, 0.5, 1.35].forEach((sx, idx) => {
+        const t = (sx + 2.12) / 4.24;
+        const p = ropeCurve.getPoint(t);
+        const sPivot = new THREE.Group();
+        sPivot.position.set(p.x, p.y - 0.06, p.z + 0.04);
+        for (let seg = 0; seg < 3; seg++) {
+          const piece = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.02), shideMat);
+          piece.position.set(seg % 2 === 0 ? -0.04 : 0.04, -0.12 - seg * 0.16, 0);
+          piece.rotation.z = seg % 2 === 0 ? 0.32 : -0.32;
+          sPivot.add(piece);
+        }
+        g.add(sPivot);
+        hangingShides.push({ pivot: sPivot, phase: idx * 1.4 });
+      });
+
       const kasagiCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-3.7, 5.55, 0),
-        new THREE.Vector3(-1.85, 5.3, 0),
+        new THREE.Vector3(-3.8, 5.62, 0),
+        new THREE.Vector3(-1.85, 5.32, 0),
         new THREE.Vector3(0, 5.22, 0),
-        new THREE.Vector3(1.85, 5.3, 0),
-        new THREE.Vector3(3.7, 5.55, 0)
+        new THREE.Vector3(1.85, 5.32, 0),
+        new THREE.Vector3(3.8, 5.62, 0)
       ]);
       const kasagiRed = new THREE.Mesh(new THREE.TubeGeometry(kasagiCurve, 24, 0.22, 8, false), shrineRedMat);
       kasagiRed.scale.set(1, 0.85, 1.15);
@@ -1880,59 +2403,71 @@
       worldGroup.add(g);
     })();
 
-    // Traditional Stone Lanterns (Tōrō) flanking the Torii Gate
+    // Traditional Stone Lanterns (Tōrō)
     const lanternGlows = [];
     const lanternLights = [];
-    function createStoneLantern(x, y, z) {
-      const g = new THREE.Group();
-      g.position.set(x, y, z);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.54, 0.36, 6), stoneMat);
-      base.position.y = 0.18;
-      addOutline(base, 1.07);
-      g.add(base);
+    (function buildStoneLanterns() {
+      const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
+      function createStoneLantern(x, z) {
+        const y = getTerrainHeight(x, z);
+        const lg = new THREE.Group();
+        lg.position.set(x, y, z);
 
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.9, 6), stoneMat);
-      shaft.position.y = 0.82;
-      shaft.castShadow = true;
-      addOutline(shaft, 1.08);
-      g.add(shaft);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.48, 0.28, 6), stoneMat);
+        base.position.y = 0.14;
+        base.castShadow = true;
+        addOutline(base, 1.06);
+        lg.add(base);
 
-      const mid = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.3, 0.22, 6), stoneMat);
-      mid.position.y = 1.38;
-      addOutline(mid, 1.07);
-      g.add(mid);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.05, 8), stoneMat);
+        shaft.position.y = 0.78;
+        shaft.castShadow = true;
+        addOutline(shaft, 1.07);
+        lg.add(shaft);
 
-      const glow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.38, 0.42, 0.38),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.38, 0.9) })
-      );
-      glow.position.y = 1.68;
-      g.add(glow);
-      lanternGlows.push(glow);
+        const platform = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.28, 0.2, 6), stoneMat);
+        platform.position.y = 1.38;
+        addOutline(platform, 1.06);
+        lg.add(platform);
 
-      const pt = new THREE.PointLight(0xffe6a8, 0.85, 7.5, 1.7);
-      pt.position.y = 1.72;
-      g.add(pt);
-      lanternLights.push(pt);
+        const firebox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), glowMat);
+        firebox.position.y = 1.72;
+        lg.add(firebox);
+        lanternGlows.push(firebox);
 
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.44, 6), stoneMat);
-      roof.position.y = 2.12;
-      roof.castShadow = true;
-      addOutline(roof, 1.07);
-      g.add(roof);
+        // Corner Stone Pillars Framing the Lantern Firebox
+        [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]].forEach(([px, pz]) => {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), stoneMat);
+          bar.position.set(px, 1.72, pz);
+          lg.add(bar);
+        });
 
-      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), stoneMat);
-      finial.position.y = 2.4;
-      addOutline(finial, 1.12);
-      g.add(finial);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.44, 6), stoneMat);
+        roof.position.y = 2.18;
+        roof.castShadow = true;
+        addOutline(roof, 1.06);
+        lg.add(roof);
 
-      worldGroup.add(g);
-    }
-    createStoneLantern(-2.85, 0, -8.1);
-    createStoneLantern(2.85, 0, -8.1);
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), stoneMat);
+        finial.position.y = 2.46;
+        addOutline(finial, 1.1);
+        lg.add(finial);
 
-    // Sculpted Curved-Trunk Sakura, Lush Green Broadleaf & Distant Pine Trees
-    function createValleyTree(x, z, type = 'sakura', scale = 1.0, castShadow = true) {
+        const pLight = new THREE.PointLight(0xffcf82, 0.85, 8.5, 1.7);
+        pLight.position.y = 1.74;
+        lg.add(pLight);
+        lanternLights.push(pLight);
+
+        worldGroup.add(lg);
+      }
+
+      createStoneLantern(-3.0, -7.8);
+      createStoneLantern(3.0, -7.8);
+    })();
+
+    // Sculpted Curved-Trunk Sakura, Lush Multi-Layered Blossoms & Ancient Sacred Hero Tree
+    const swayingCanopies = [];
+    function createValleyTree(x, z, type = 'sakura', scale = 1.0, castShadow = true, isSacredHero = false) {
       const y = getTerrainHeight(x, z);
       const g = new THREE.Group();
       g.position.set(x, y - 0.08, z);
@@ -1955,54 +2490,174 @@
       const isSakura = type === 'sakura';
       const trunkCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(isSakura ? 0.18 : -0.1, 1.4, 0.08),
-        new THREE.Vector3(isSakura ? -0.12 : 0.08, 3.0, -0.05)
+        new THREE.Vector3(isSakura ? 0.22 : -0.1, 1.45, 0.08),
+        new THREE.Vector3(isSakura ? -0.14 : 0.08, 3.1, -0.06)
       ]);
-      const trunk = new THREE.Mesh(new THREE.TubeGeometry(trunkCurve, 10, 0.32, 8, false), barkMat);
+      const trunk = new THREE.Mesh(new THREE.TubeGeometry(trunkCurve, 12, isSacredHero ? 0.44 : 0.32, 9, false), barkMat);
       trunk.castShadow = castShadow;
       addOutline(trunk, 1.07);
       g.add(trunk);
 
-      const mat1 = toonMat({ color: isSakura ? 0xffc6d9 : 0x8ec95e });
-      const mat2 = toonMat({ color: isSakura ? 0xf5a3bf : 0x6fb04b });
+      // Flared Root Buttresses + Sculpted Branches
+      for (let r = 0; r < 3; r++) {
+        const ra = (r / 3) * Math.PI * 2 + 0.4;
+        const rootMesh = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.85, 6), barkMat);
+        rootMesh.position.set(Math.cos(ra) * 0.34, 0.25, Math.sin(ra) * 0.34);
+        rootMesh.rotation.z = -Math.cos(ra) * 0.55;
+        rootMesh.rotation.x = Math.sin(ra) * 0.55;
+        g.add(rootMesh);
+      }
+
+      // Sacred Shimenawa Rope around Hero Ancient Sakura Tree
+      if (isSacredHero) {
+        const treeRope = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.1, 8, 20), toonMat({ color: 0xe6c47e }));
+        treeRope.rotation.x = Math.PI / 2 + 0.1;
+        treeRope.position.set(0.14, 1.4, 0.06);
+        addOutline(treeRope, 1.08);
+        g.add(treeRope);
+      }
+
+      const canopyPivot = new THREE.Group();
+      canopyPivot.position.set(0, 3.05, 0);
+      g.add(canopyPivot);
+
+      const mat1 = toonMat({ color: isSakura ? 0xffcfe0 : 0x8ec95e });
+      const mat2 = toonMat({ color: isSakura ? 0xf59fbd : 0x6fb04b });
+      const mat3 = toonMat({ color: isSakura ? 0xffe8f1 : 0xaade74 });
       const puffs = [
-        [0, 3.9, 0, 1.65, mat1],
-        [-1.18, 3.3, 0.42, 1.28, mat2],
-        [1.18, 3.4, -0.32, 1.32, mat1],
-        [0.24, 3.2, 1.08, 1.18, mat2],
-        [-0.42, 3.45, -1.04, 1.22, mat1],
-        [0.1, 4.7, 0.1, 1.15, mat1]
+        [0, 0.95, 0, 1.72, mat1],
+        [-1.32, 0.34, 0.45, 1.36, mat2],
+        [1.32, 0.44, -0.34, 1.4, mat1],
+        [0.26, 0.22, 1.18, 1.24, mat2],
+        [-0.45, 0.5, -1.12, 1.28, mat1],
+        [0.12, 1.82, 0.12, 1.25, mat3],
+        [-0.9, 1.35, -0.5, 1.05, mat3],
+        [0.95, 1.28, 0.55, 1.08, mat3]
       ];
       puffs.forEach(([px, py, pz, r, m]) => {
         const s = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 2), m);
         s.position.set(px, py, pz);
+        s.scale.set(1.08, 0.88, 1.05);
         s.castShadow = castShadow;
         addOutline(s, 1.04);
-        g.add(s);
+        canopyPivot.add(s);
       });
 
+      // Glowing Blossom Highlights on Foreground Sakura Trees
+      if (isSakura && castShadow) {
+        const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfff0f6 });
+        for (let b = 0; b < 8; b++) {
+          const ba = (b / 8) * Math.PI * 2;
+          const bl = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), sparkMat);
+          bl.position.set(Math.cos(ba) * 1.65, 0.65 + (b % 3) * 0.48, Math.sin(ba) * 1.45);
+          canopyPivot.add(bl);
+        }
+      }
+
+      swayingCanopies.push({ pivot: canopyPivot, phase: x * 0.45 + z * 0.32 });
       worldGroup.add(g);
     }
 
-    // Foreground & Midground Trees (exact layout matching the reference GIF!)
-    createValleyTree(-6.8, 4.2, 'green', 1.06, true);
-    createValleyTree(-5.8, -0.6, 'sakura', 1.22, true);
-    createValleyTree(-5.4, -8.2, 'green', 1.02, true);
-    createValleyTree(-1.0, -14.4, 'sakura', 1.28, true);
-    createValleyTree(7.4, -8.4, 'sakura', 1.2, true);
+    createValleyTree(-6.8, 4.2, 'green', 1.08, true);
+    createValleyTree(-5.8, -0.6, 'sakura', 1.26, true, true);
+    createValleyTree(-5.4, -8.2, 'green', 1.04, true);
+    createValleyTree(-1.0, -14.8, 'sakura', 1.38, true, true);
+    createValleyTree(7.4, -8.4, 'sakura', 1.28, true, true);
+    // Colossal Ancient Sacred Sakura flanking the Hilltop Shrine
+    createValleyTree(14.8, -19.2, 'sakura', 1.72, false, true);
 
-    // Distant Trees framing the Shrine Hall, Pagoda & Valley Hills
     [
-      [14.2, -19.5, 'sakura', 1.35], [5.8, -23.5, 'sakura', 1.2], [13.0, -25.5, 'green', 1.3],
-      [-14.5, 4.5, 'sakura', 1.25], [-16.0, -3.5, 'sakura', 1.3], [-14.0, -13.5, 'green', 1.25],
-      [-19.0, -11.5, 'sakura', 1.25], [-26.5, -14.0, 'pine', 1.45], [-19.5, -21.0, 'pine', 1.35],
-      [-25.5, -22.0, 'sakura', 1.2], [-14.5, -23.5, 'sakura', 1.15], [-5.5, -25.5, 'green', 1.2],
-      [15.5, -7.0, 'green', 1.2], [17.5, -13.5, 'sakura', 1.3], [12.5, 1.5, 'green', 1.15],
-      [-11.5, 11.0, 'green', 1.1], [13.5, 9.5, 'sakura', 1.15], [-2.5, -31.0, 'sakura', 1.25],
+      [5.8, -23.5, 'sakura', 1.25], [13.0, -25.5, 'green', 1.3],
+      [-14.5, 4.5, 'sakura', 1.28], [-16.0, -3.5, 'sakura', 1.35], [-14.0, -13.5, 'green', 1.25],
+      [-19.0, -11.5, 'sakura', 1.3], [-26.5, -14.0, 'pine', 1.45], [-19.5, -21.0, 'pine', 1.35],
+      [-25.5, -22.0, 'sakura', 1.25], [-14.5, -23.5, 'sakura', 1.2], [-5.5, -25.5, 'green', 1.2],
+      [15.5, -7.0, 'green', 1.2], [17.5, -13.5, 'sakura', 1.35], [12.5, 1.5, 'green', 1.15],
+      [-11.5, 11.0, 'green', 1.1], [13.5, 9.5, 'sakura', 1.2], [-2.5, -31.0, 'sakura', 1.3],
       [3.5, -30.5, 'pine', 1.3], [19.5, -24.0, 'pine', 1.4]
     ].forEach(([tx, tz, type, sc]) => createValleyTree(tx, tz, type, sc, false));
 
-    // Flowering Meadow Bushes (left beside green tree & bottom-right with yellow blossoms)
+    // Floating Festival Sky Lanterns, Luminous Spirit Butterflies & Gliding White Cranes
+    (function buildLivingValleyAmbient() {
+      // 1. Gently Rising Glowing Festival Paper Lanterns
+      const lanternBodyMat = new THREE.MeshBasicMaterial({ color: 0xffe0a6 });
+      const lanternCapMat = toonMat({ color: 0x8c342b });
+      const lanternPositions = [
+        [-7.5, 5.2, -16.5], [8.5, 6.4, -17.5], [-12.5, 7.2, -22.0],
+        [4.2, 7.8, -24.0], [12.0, 5.8, -11.0], [-9.2, 4.6, -6.5], [0.8, 8.6, -26.5]
+      ];
+      lanternPositions.forEach(([lx, ly, lz], idx) => {
+        const lg = new THREE.Group();
+        lg.position.set(lx, ly, lz);
+        const paper = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.56, 10), lanternBodyMat);
+        lg.add(paper);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.08, 10), lanternCapMat);
+        cap.position.y = 0.3;
+        lg.add(cap);
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.06, 10), lanternCapMat);
+        rim.position.y = -0.29;
+        lg.add(rim);
+        scene.add(lg);
+        skyLanterns.push({ mesh: lg, baseY: ly, baseX: lx, phase: idx * 1.35 });
+      });
+
+      // 2. Fluttering Luminous Sakura Spirit Butterflies over the Meadow
+      const bfColors = [0xffa6d2, 0x8ce8ff, 0xffe484];
+      for (let i = 0; i < 8; i++) {
+        const bg = new THREE.Group();
+        const wMat = new THREE.MeshBasicMaterial({
+          color: bfColors[i % bfColors.length],
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9
+        });
+        const lWing = new THREE.Mesh(new THREE.CircleGeometry(0.14, 5), wMat);
+        lWing.position.x = -0.11;
+        const rWing = new THREE.Mesh(new THREE.CircleGeometry(0.14, 5), wMat);
+        rWing.position.x = 0.11;
+        bg.add(lWing, rWing);
+        scene.add(bg);
+        spiritButterflies.push({
+          mesh: bg,
+          lWing,
+          rWing,
+          cx: (i % 2 === 0 ? -4.5 : 4.6) + (Math.random() - 0.5) * 2.5,
+          cy: 1.2 + Math.random() * 1.4,
+          cz: 4.5 - i * 1.8,
+          rad: 1.1 + Math.random() * 1.1,
+          speed: 0.9 + Math.random() * 0.6,
+          phase: i * 1.15
+        });
+      }
+
+      // 3. Flock of Graceful White Cranes Gliding Across the High Sky
+      const craneMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+      for (let i = 0; i < 5; i++) {
+        const cg = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.85, 5), craneMat);
+        body.rotation.x = Math.PI / 2;
+        cg.add(body);
+        const lWing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.04, 0.34), craneMat);
+        lWing.position.x = -0.48;
+        const rWing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.04, 0.34), craneMat);
+        rWing.position.x = 0.48;
+        cg.add(lWing, rWing);
+        scene.add(cg);
+        skyCranes.push({
+          mesh: cg,
+          lWing,
+          rWing,
+          cx: -6 + i * 3.5,
+          cy: 16.5 + (i % 3) * 1.6,
+          cz: -34 - i * 3.2,
+          rx: 18 + i * 1.5,
+          rz: 10 + i * 1.2,
+          speed: 0.14 + i * 0.012,
+          phase: i * 0.65
+        });
+      }
+    })();
+
+    // Flowering Meadow Bushes
     function createFloweringBush(x, z, scale = 1.0, blossomColor = 0xff9ec9) {
       const y = getTerrainHeight(x, z);
       const bg = new THREE.Group();
@@ -2029,7 +2684,7 @@
     createFloweringBush(8.4, -4.2, 1.15, 0xff9ec9);
     createFloweringBush(-5.2, -10.8, 1.0, 0xffffff);
 
-    // 3 Tree Stumps (Pedestals for the 3 Glowing Crystal Chalices)
+    // 3 Tree Stumps (Pedestals for Crystal Chalices)
     function createTreeStump(x, z, h = 0.96) {
       const y = getTerrainHeight(x, z);
       const g = new THREE.Group();
@@ -2055,7 +2710,7 @@
       { pos: createTreeStump(-3.2, -3.6, 0.96), color: 0xff85c0 }
     ];
 
-    // Stacked Cut Logs, Fallen Log, Mossy Boulders & Wooden Post-and-Rail Fences
+    // Stacked Cut Logs & Mossy Boulders
     function addCutLog(x, yOffset, z, ry = 0, len = 2.2) {
       const y = getTerrainHeight(x, z) + yOffset;
       const log = new THREE.Mesh(
@@ -2069,14 +2724,11 @@
       addOutline(log, 1.06);
       worldGroup.add(log);
     }
-    // 3 Stacked logs right midground (matching GIF)
     addCutLog(5.4, 0.26, -6.0, 0.25, 2.2);
     addCutLog(5.4, 0.26, -5.4, 0.25, 2.2);
     addCutLog(5.4, 0.72, -5.7, 0.25, 2.2);
-    // Single fallen log tucked behind the right-foreground boulders
     addCutLog(4.6, 0.25, 0.2, 0.15, 2.3);
 
-    // Mossy Boulders (matching foreground-right boulder cluster + scattered stones)
     [
       [4.5, 0.52, 1.0, 0.85],
       [3.9, 0.28, 1.6, 0.45],
@@ -2098,34 +2750,58 @@
       const fg = new THREE.Group();
       fg.position.set(x, getTerrainHeight(x, z), z);
       fg.rotation.y = ry;
-      [-1.1, 0, 1.1].forEach(px => {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.95, 0.15), barkMat);
-        post.position.set(px, 0.48, 0);
-        addOutline(post, 1.08);
+      [-0.9, 0, 0.9].forEach((px) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.05, 0.14), barkMat);
+        post.position.set(px, 0.52, 0);
+        post.castShadow = true;
+        addOutline(post, 1.07);
         fg.add(post);
       });
-      [0.3, 0.68].forEach(py => {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.11, 0.09), barkMat);
-        rail.position.set(0, py, 0);
+      [0.36, 0.76].forEach((ryPos) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.11, 0.08), barkMat);
+        rail.position.set(0, ryPos, 0);
+        rail.castShadow = true;
         addOutline(rail, 1.06);
         fg.add(rail);
       });
       worldGroup.add(fg);
     }
-    addFence(-4.0, -11.4, 0.06);
-    addFence(4.2, -11.4, -0.06);
+    addFence(-3.4, -12.4, 0.08);
+    addFence(3.8, -12.2, -0.1);
 
-    // Rich Grass Tufts & Colorful Meadow Flowers scattered across the valley
-    const tuftGeo = new THREE.ConeGeometry(0.13, 0.38, 4);
-    tuftGeo.translate(0, 0.19, 0);
-    const tuftMesh = new THREE.InstancedMesh(tuftGeo, toonMat({ color: 0x74b74a }), 360);
-    const flowerMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.08, 0.06, 5), new THREE.MeshBasicMaterial({ color: 0xffffff }), 200);
+    // Rich Wind-Swaying Grass Tufts & Colorful Meadow Flowers
+    const windUniforms = { uWindTime: { value: 0 } };
+    const grassToonMat = toonMat({ color: 0x74b74a });
+    grassToonMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = windUniforms.uWindTime;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vec4 gInstPos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            float gWave = sin(uWindTime * 2.3 + gInstPos.x * 0.65 + gInstPos.z * 0.45) * 0.22 * position.y;
+            transformed.x += gWave;
+            transformed.z += gWave * 0.5;
+          #endif`
+        );
+    };
+
+    const tuftGeo = new THREE.ConeGeometry(0.13, 0.4, 4);
+    tuftGeo.translate(0, 0.2, 0);
+    const tuftMesh = new THREE.InstancedMesh(tuftGeo, grassToonMat, 360);
+    const flowerMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.13, 0.08, 0.06, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      200
+    );
     const dummy = new THREE.Object3D();
     const flowerCols = [
-      new THREE.Color(0xff96c5), // pink cosmos
-      new THREE.Color(0xffffff), // white daisy
-      new THREE.Color(0x80d2ff), // sky-blue flower
-      new THREE.Color(0xffe678)  // yellow buttercup
+      new THREE.Color(0xff96c5),
+      new THREE.Color(0xffffff),
+      new THREE.Color(0x80d2ff),
+      new THREE.Color(0xffe678)
     ];
     for (let i = 0; i < 360; i++) {
       let x = (Math.random() - 0.5) * 26.0;
@@ -2157,7 +2833,7 @@
     flowerMesh.instanceColor.needsUpdate = true;
     worldGroup.add(tuftMesh, flowerMesh);
 
-    // Gently Falling Sakura Petals across the Shrine Valley
+    // Gently Falling Sakura Petals
     const PETAL_COUNT = 135;
     const petalShape = new THREE.Shape();
     petalShape.moveTo(0, -0.07);
@@ -2185,7 +2861,7 @@
     scene.add(petalMesh);
 
     // =========================================================================
-    // 5. HIGH-CRAFT 3D CHIBI MIKO CHARACTER MODEL (MATCHING TURNAROUND)
+    // 5. HIGH-CRAFT 3D CHIBI MIKO CHARACTER MODEL (GRAND SHRINE MAIDEN EDITION)
     // =========================================================================
     const mikoRoot = new THREE.Group();
     mikoRoot.position.set(0, 0, 6.2);
@@ -2201,153 +2877,199 @@
     const faceMat = toonMat({ map: faceOpenTex });
     const hairTex = createHairTexture();
     const hairMat = toonMat({ map: hairTex });
-    const whiteClothMat = toonMat({ color: 0xfffaf5 });
+    const mikoClothTex = createMikoClothTexture();
+    const whiteClothMat = toonMat({ map: mikoClothTex });
+    const pureWhiteMat = toonMat({ color: 0xfffaf5 });
     const redHakamaMat = toonMat({ color: 0xd94236 });
-    const darkRedMat = toonMat({ color: 0xb63228 });
-    const goldClipMat = toonMat({ color: 0xf5cc57 });
+    const darkRedMat = toonMat({ color: 0xb22d24 });
+    const goldClipMat = toonMat({ color: 0xf7cf59 });
     const quiverBlackMat = toonMat({ color: 0x3b3538 });
     const bowPinkMat = toonMat({ color: 0xf49bb4 });
 
-    // Feet: White Tabi Socks + Wooden Zori Sandals
+    // Feet: White Tabi Socks + Wooden Zori Sandals with Gold-Edged Straps
     [-0.17, 0.17].forEach((fx) => {
-      const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.22, 10), whiteClothMat);
+      const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.22, 10), pureWhiteMat);
       sock.position.set(fx, 0.16, 0);
       sock.castShadow = true;
       addOutline(sock, 1.07);
       mikoRoot.add(sock);
 
-      const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.31), toonMat({ color: 0x9b7653 }));
+      const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.065, 0.32), toonMat({ color: 0x9b7653 }));
       sandal.position.set(fx, 0.04, -0.02);
       sandal.castShadow = true;
       addOutline(sandal, 1.08);
       mikoRoot.add(sandal);
 
-      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.022, 6, 10, Math.PI), redHakamaMat);
-      strap.position.set(fx, 0.07, -0.04);
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.024, 6, 10, Math.PI), redHakamaMat);
+      strap.position.set(fx, 0.075, -0.04);
       mikoRoot.add(strap);
     });
 
-    // Pleated Red Hakama Skirt (with 3D vertical pleats)
-    const hakamaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.56, 0.88, 16), redHakamaMat);
+    // Multi-Pleated Grand Red Hakama Skirt with Golden Embroidered Hem Band
+    const hakamaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.58, 0.89, 18), redHakamaMat);
     hakamaBase.position.y = 0.62;
     hakamaBase.castShadow = true;
     hakamaBase.receiveShadow = true;
     addOutline(hakamaBase, 1.035);
     mikoRoot.add(hakamaBase);
 
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2;
-      const pleat = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.84, 0.05), i % 2 === 0 ? redHakamaMat : darkRedMat);
-      const r = 0.41;
+    const hakamaGoldHem = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.018, 8, 28), goldClipMat);
+    hakamaGoldHem.rotation.x = Math.PI / 2;
+    hakamaGoldHem.position.y = 0.21;
+    mikoRoot.add(hakamaGoldHem);
+
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      const pleat = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.85, 0.055), i % 2 === 0 ? redHakamaMat : darkRedMat);
+      const r = 0.42;
       pleat.position.set(Math.sin(ang) * r, 0.61, Math.cos(ang) * r);
       pleat.rotation.y = ang;
-      pleat.rotation.x = -0.28;
+      pleat.rotation.x = -0.29;
       mikoRoot.add(pleat);
     }
 
-    // Obi Waist Sash, Front Red Bow & Back Red Pouch with Gold Button!
-    const obi = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.31, 0.16, 14), redHakamaMat);
+    // Layered Obi Waist Sash + Braided Golden Obijime Cord + Front Bow + Back Pouch & Flowing Ribbons
+    const obi = new THREE.Mesh(new THREE.CylinderGeometry(0.305, 0.315, 0.17, 16), redHakamaMat);
     obi.position.y = 1.02;
     addOutline(obi, 1.05);
     mikoRoot.add(obi);
 
-    // Front Obi Bow (facing -Z)
+    const obijime = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.024, 8, 22), goldClipMat);
+    obijime.rotation.x = Math.PI / 2;
+    obijime.position.y = 1.02;
+    mikoRoot.add(obijime);
+
     const frontBowGrp = new THREE.Group();
-    frontBowGrp.position.set(0, 1.02, -0.31);
-    const bowCenter = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.09), redHakamaMat);
+    frontBowGrp.position.set(0, 1.02, -0.32);
+    const bowCenter = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.09), goldClipMat);
     addOutline(bowCenter, 1.09);
     frontBowGrp.add(bowCenter);
     [-1, 1].forEach(s => {
-      const loop = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), redHakamaMat);
-      loop.scale.set(1.25, 0.72, 0.55);
-      loop.position.set(s * 0.13, 0.01, -0.02);
+      const loop = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), redHakamaMat);
+      loop.scale.set(1.3, 0.72, 0.56);
+      loop.position.set(s * 0.14, 0.01, -0.02);
       loop.rotation.z = -s * 0.25;
       addOutline(loop, 1.08);
       frontBowGrp.add(loop);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.03), darkRedMat);
-      tail.position.set(s * 0.08, -0.14, -0.01);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.28, 0.03), darkRedMat);
+      tail.position.set(s * 0.09, -0.16, -0.01);
       tail.rotation.z = s * 0.18;
       addOutline(tail, 1.08);
       frontBowGrp.add(tail);
     });
     mikoRoot.add(frontBowGrp);
 
-    // Back Red Pouch with Gold Button (facing +Z, visible in 3rd person!)
+    // Rear Pouch with Golden Sakura Clasp + Dynamic Flowing Back Silk Ribbons (Stunning in 3rd-Person!)
     const pouchGrp = new THREE.Group();
-    pouchGrp.position.set(0, 0.95, 0.33);
-    const pouchBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.11), redHakamaMat);
+    pouchGrp.position.set(0, 0.96, 0.34);
+    const pouchBody = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.23, 0.12), redHakamaMat);
     pouchBody.castShadow = true;
     addOutline(pouchBody, 1.07);
     pouchGrp.add(pouchBody);
-    const pouchFlap = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.1, 0.12), darkRedMat);
-    pouchFlap.position.set(0, 0.06, 0.01);
+    const pouchFlap = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.1, 0.13), darkRedMat);
+    pouchFlap.position.set(0, 0.065, 0.01);
     addOutline(pouchFlap, 1.07);
     pouchGrp.add(pouchFlap);
-    const pouchBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.03, 10), goldClipMat);
+    const pouchBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.032, 10), goldClipMat);
     pouchBtn.rotation.x = Math.PI / 2;
-    pouchBtn.position.set(0, 0.01, 0.07);
+    pouchBtn.position.set(0, 0.01, 0.075);
     addOutline(pouchBtn, 1.12);
     pouchGrp.add(pouchBtn);
+
+    const backRibbons = [];
+    [-1, 1].forEach(s => {
+      const rPivot = new THREE.Group();
+      rPivot.position.set(s * 0.14, 0.05, 0.06);
+      const rCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(s * 0.12, -0.26, 0.14),
+        new THREE.Vector3(s * 0.18, -0.56, 0.22),
+        new THREE.Vector3(s * 0.22, -0.78, 0.28)
+      ]);
+      const rMesh = new THREE.Mesh(new THREE.TubeGeometry(rCurve, 12, 0.038, 6, false), bowPinkMat);
+      rMesh.scale.set(1.3, 1, 0.45);
+      addOutline(rMesh, 1.1);
+      rPivot.add(rMesh);
+
+      const goldTip = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), goldClipMat);
+      goldTip.position.set(s * 0.22, -0.8, 0.28);
+      rPivot.add(goldTip);
+      pouchGrp.add(rPivot);
+      backRibbons.push({ pivot: rPivot, side: s });
+    });
     mikoRoot.add(pouchGrp);
 
-    // White Miko Haori Upper Body
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.29, 0.52, 12), whiteClothMat);
+    // Sakura-Embroidered White Miko Haori Upper Body + Layered Red-Gold Collar
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.295, 0.53, 14), whiteClothMat);
     torso.position.y = 0.24;
     torso.castShadow = true;
     addOutline(torso, 1.05);
     mikoUpper.add(torso);
 
-    // Red Collar Trim
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 8, 16), redHakamaMat);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.038, 8, 18), redHakamaMat);
     collar.rotation.x = Math.PI / 2 + 0.18;
     collar.position.set(0, 0.48, -0.02);
     mikoUpper.add(collar);
 
-    // Diagonal Black Quiver Strap + Back Quiver with 6 Feathered Arrows
-    const strapRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.03, 8, 22), quiverBlackMat);
+    const collarGold = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.015, 6, 18), goldClipMat);
+    collarGold.rotation.x = Math.PI / 2 + 0.18;
+    collarGold.position.set(0, 0.46, -0.02);
+    mikoUpper.add(collarGold);
+
+    // Decorative Back Shoulder Ribbon Knot
+    const backKnot = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), bowPinkMat);
+    backKnot.position.set(0, 0.44, 0.25);
+    addOutline(backKnot, 1.1);
+    mikoUpper.add(backKnot);
+
+    // Ornate Lacquered Quiver with Golden Bands, Red Tassel & Sakura-Fletched Arrows
+    const strapRing = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.032, 8, 24), quiverBlackMat);
     strapRing.position.set(0, 0.27, 0.02);
     strapRing.rotation.set(0.35, 0.15, 0.72);
     mikoUpper.add(strapRing);
 
     const quiverGrp = new THREE.Group();
-    quiverGrp.position.set(0.08, 0.28, 0.29);
+    quiverGrp.position.set(0.08, 0.28, 0.30);
     quiverGrp.rotation.z = -0.52;
-    const quiverTube = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.095, 0.78, 12), quiverBlackMat);
+    const quiverTube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.8, 12), quiverBlackMat);
     quiverTube.castShadow = true;
     addOutline(quiverTube, 1.07);
     quiverGrp.add(quiverTube);
+    [-0.28, 0.0, 0.32].forEach(by => {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.045, 12), goldClipMat);
+      band.position.y = by;
+      quiverGrp.add(band);
+    });
     for (let a = 0; a < 6; a++) {
       const ang = (a / 6) * Math.PI * 2;
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.34, 6), toonMat({ color: 0xc29b68 }));
-      shaft.position.set(Math.cos(ang) * 0.042, 0.48, Math.sin(ang) * 0.042);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.36, 6), toonMat({ color: 0xc29b68 }));
+      shaft.position.set(Math.cos(ang) * 0.044, 0.49, Math.sin(ang) * 0.044);
       quiverGrp.add(shaft);
-      const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.12, 0.014), toonMat({ color: 0xf7ecd8 }));
-      fletch.position.set(Math.cos(ang) * 0.042, 0.59, Math.sin(ang) * 0.042);
+      const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.13, 0.015), toonMat({ color: a % 2 === 0 ? 0xffc6dc : 0xfff5e4 }));
+      fletch.position.set(Math.cos(ang) * 0.044, 0.61, Math.sin(ang) * 0.044);
       fletch.rotation.y = ang;
       quiverGrp.add(fletch);
     }
     mikoUpper.add(quiverGrp);
 
-    // Chibi Head (Large Expressive Proportions) + Twin-Tails + Golden Hair Clips
+    // Chibi Head + Sculpted Layered Bangs + Bouncy Ahoge + Ornate Gold Sakura Hairpins & Twin-Tails
     const headGrp = new THREE.Group();
     headGrp.position.set(0, 0.88, 0);
     mikoUpper.add(headGrp);
 
-    const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.45, 22, 18), skinMat);
+    const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.455, 24, 20), skinMat);
     headSphere.castShadow = true;
     addOutline(headSphere, 1.035);
     headGrp.add(headSphere);
 
-    // Curved Face Decal Plate on Front (-Z)
     const facePlate = new THREE.Mesh(
-      new THREE.SphereGeometry(0.456, 20, 16, Math.PI * 1.15, Math.PI * 0.7, Math.PI * 0.22, Math.PI * 0.62),
+      new THREE.SphereGeometry(0.461, 22, 18, Math.PI * 1.15, Math.PI * 0.7, Math.PI * 0.22, Math.PI * 0.62),
       faceMat
     );
     headGrp.add(facePlate);
 
-    // Hair Cap Dome
     const hairCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.485, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      new THREE.SphereGeometry(0.49, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.62),
       hairMat
     );
     hairCap.position.y = 0.03;
@@ -2356,131 +3078,224 @@
     addOutline(hairCap, 1.035);
     headGrp.add(hairCap);
 
-    // Back Hair Volume
     const hairBack = new THREE.Mesh(
-      new THREE.SphereGeometry(0.47, 18, 14, -Math.PI * 0.5, Math.PI, Math.PI * 0.15, Math.PI * 0.75),
+      new THREE.SphereGeometry(0.478, 20, 16, -Math.PI * 0.5, Math.PI, Math.PI * 0.15, Math.PI * 0.76),
       hairMat
     );
     hairBack.position.set(0, -0.02, 0.04);
     addOutline(hairBack, 1.035);
     headGrp.add(hairBack);
 
-    // Front Fringe Bangs
-    for (let i = -2; i <= 2; i++) {
-      const bang = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.34, 6), hairMat);
+    // Cute Bouncy Ahoge Hair Strand on Crown
+    const ahogePivot = new THREE.Group();
+    ahogePivot.position.set(0, 0.51, 0.02);
+    const ahogeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.06, 0.16, 0.02),
+      new THREE.Vector3(0.18, 0.22, -0.02),
+      new THREE.Vector3(0.24, 0.12, -0.04)
+    ]);
+    const ahogeMesh = new THREE.Mesh(new THREE.TubeGeometry(ahogeCurve, 10, 0.032, 6, false), hairMat);
+    addOutline(ahogeMesh, 1.15);
+    ahogePivot.add(ahogeMesh);
+    headGrp.add(ahogePivot);
+
+    // Layered Curved Fringe Bangs
+    for (let i = -3; i <= 3; i++) {
+      const len = 0.34 - Math.abs(i) * 0.025;
+      const bang = new THREE.Mesh(new THREE.ConeGeometry(0.095, len, 7), hairMat);
       bang.rotation.x = Math.PI + 0.16;
-      bang.rotation.z = i * 0.08;
-      bang.position.set(i * 0.115, 0.17, -0.42 + Math.abs(i) * 0.045);
+      bang.rotation.z = i * 0.065;
+      bang.position.set(i * 0.088, 0.19, -0.43 + Math.abs(i) * 0.038);
       addOutline(bang, 1.07);
       headGrp.add(bang);
     }
 
-    // Side Face-Framing Locks
+    // Cheek-Framing Side Hair Locks
     [-1, 1].forEach(s => {
-      const lock = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.56, 7), hairMat);
-      lock.rotation.x = Math.PI;
-      lock.rotation.z = -s * 0.12;
-      lock.position.set(s * 0.41, -0.1, -0.22);
-      addOutline(lock, 1.06);
+      const lockCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * 0.39, 0.16, -0.18),
+        new THREE.Vector3(s * 0.44, -0.14, -0.22),
+        new THREE.Vector3(s * 0.36, -0.44, -0.18)
+      ]);
+      const lock = new THREE.Mesh(new THREE.TubeGeometry(lockCurve, 10, 0.075, 7, false), hairMat);
+      addOutline(lock, 1.07);
       headGrp.add(lock);
     });
 
-    // Long Sculpted Twin-Tails + Square Golden Clips (signature detail!)
+    // Ornate Gold Hairclips with Sakura Emblem, Swaying Tassels & Multi-Strand Flowing Twin-Tails
     const twinTails = [];
+    const hairTassels = [];
     [-1, 1].forEach(s => {
-      const clip = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.18, 0.17), goldClipMat);
-      clip.position.set(s * 0.49, 0.12, 0.1);
-      clip.rotation.z = -s * 0.12;
+      const clipGrp = new THREE.Group();
+      clipGrp.position.set(s * 0.5, 0.13, 0.1);
+      clipGrp.rotation.z = -s * 0.12;
+
+      const clip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.19, 0.18), goldClipMat);
       clip.castShadow = true;
       addOutline(clip, 1.08);
-      headGrp.add(clip);
+      clipGrp.add(clip);
 
+      // Pink Sakura Blossom Emblem on each Gold Hair Clip
+      const emblem = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 5), bowPinkMat);
+      emblem.rotation.x = Math.PI / 2;
+      emblem.position.set(0, 0, 0.1);
+      clipGrp.add(emblem);
+      const eCore = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), toonMat({ color: 0xfff5c0 }));
+      eCore.position.set(0, 0, 0.12);
+      clipGrp.add(eCore);
+
+      // Hanging Red-Gold Silk Tassel under each Hair Clip
+      const tasselPivot = new THREE.Group();
+      tasselPivot.position.set(s * 0.04, -0.1, 0.04);
+      const tCord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.16, 6), goldClipMat);
+      tCord.position.y = -0.08;
+      tasselPivot.add(tCord);
+      const tBell = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 7), redHakamaMat);
+      tBell.position.y = -0.22;
+      addOutline(tBell, 1.12);
+      tasselPivot.add(tBell);
+      clipGrp.add(tasselPivot);
+      hairTassels.push({ pivot: tasselPivot, side: s });
+
+      headGrp.add(clipGrp);
+
+      // Lush Multi-Strand Flowing Twin-Tail
       const tailPivot = new THREE.Group();
-      tailPivot.position.set(s * 0.47, 0.06, 0.14);
+      tailPivot.position.set(s * 0.48, 0.06, 0.14);
       headGrp.add(tailPivot);
 
       const tailCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(s * 0.16, -0.45, 0.09),
-        new THREE.Vector3(s * 0.22, -0.95, 0.07),
-        new THREE.Vector3(s * 0.12, -1.36, 0.0)
+        new THREE.Vector3(s * 0.18, -0.45, 0.1),
+        new THREE.Vector3(s * 0.25, -0.96, 0.08),
+        new THREE.Vector3(s * 0.14, -1.42, -0.02)
       ]);
-      const tailMesh = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 14, 0.12, 8, false), hairMat);
+      const tailMesh = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 16, 0.125, 9, false), hairMat);
       tailMesh.castShadow = true;
       addOutline(tailMesh, 1.06);
       tailPivot.add(tailMesh);
 
-      const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.34, 8), hairMat);
+      // Secondary Accent Hair Strand for Rich Anime Volume
+      const subCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.04, 0.04),
+        new THREE.Vector3(s * 0.26, -0.52, 0.18),
+        new THREE.Vector3(s * 0.32, -1.04, 0.14),
+        new THREE.Vector3(s * 0.24, -1.32, 0.06)
+      ]);
+      const subStrand = new THREE.Mesh(new THREE.TubeGeometry(subCurve, 12, 0.062, 7, false), hairMat);
+      addOutline(subStrand, 1.08);
+      tailPivot.add(subStrand);
+
+      const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 8), hairMat);
       tailTip.rotation.x = Math.PI;
-      tailTip.position.set(s * 0.12, -1.48, 0.0);
+      tailTip.position.set(s * 0.14, -1.54, -0.02);
       addOutline(tailTip, 1.07);
       tailPivot.add(tailTip);
 
       twinTails.push({ pivot: tailPivot, side: s });
     });
 
-    // Left Arm (Holds Pink Recurve Bow forward along -Z)
+    // Gentle Floating Sakura Spirit Wisp orbiting Miko
+    const mikoWisp = new THREE.Group();
+    const wispCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.085, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfff5d6 })
+    );
+    const wispHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.14, 0.018, 6, 16),
+      new THREE.MeshBasicMaterial({ color: 0xff9ec8, transparent: true, opacity: 0.85 })
+    );
+    mikoWisp.add(wispCore, wispHalo);
+    mikoRoot.add(mikoWisp);
+
+    // Left Arm (Wide Furisode Miko Sleeve) + Sacred Sakura-Gold Recurve Bow
     const leftArmPivot = new THREE.Group();
     leftArmPivot.position.set(-0.27, 0.4, -0.02);
     mikoUpper.add(leftArmPivot);
 
-    const leftSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.48, 10), whiteClothMat);
+    const leftSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.185, 0.5, 12), whiteClothMat);
     leftSleeve.rotation.x = Math.PI / 2;
     leftSleeve.position.set(0, -0.02, -0.24);
     leftSleeve.castShadow = true;
     addOutline(leftSleeve, 1.06);
     leftArmPivot.add(leftSleeve);
 
-    const leftCuff = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.024, 6, 12), redHakamaMat);
-    leftCuff.position.set(0, -0.02, -0.48);
+    // Draped Hanging Miko Sleeve Cloth
+    const leftDrape = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.34), pureWhiteMat);
+    leftDrape.position.set(0, -0.17, -0.28);
+    addOutline(leftDrape, 1.06);
+    leftArmPivot.add(leftDrape);
+
+    const leftCuff = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.026, 6, 14), redHakamaMat);
+    leftCuff.position.set(0, -0.02, -0.49);
     leftArmPivot.add(leftCuff);
 
     const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), skinMat);
-    leftHand.position.set(0, -0.02, -0.53);
+    leftHand.position.set(0, -0.02, -0.54);
     addOutline(leftHand, 1.08);
     leftArmPivot.add(leftHand);
 
-    // Sculpted Pink Recurve Bow + Dynamic Bowstring + Nocked Arrow
     const bowGrp = new THREE.Group();
-    bowGrp.position.set(0.02, -0.02, -0.57);
+    bowGrp.position.set(0.02, -0.02, -0.58);
     leftArmPivot.add(bowGrp);
 
     const bowCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 0.92, 0.18),
-      new THREE.Vector3(0, 0.62, -0.08),
+      new THREE.Vector3(0, 0.96, 0.2),
+      new THREE.Vector3(0, 0.64, -0.1),
       new THREE.Vector3(0, 0.26, -0.02),
       new THREE.Vector3(0, 0.0, 0.04),
       new THREE.Vector3(0, -0.26, -0.02),
-      new THREE.Vector3(0, -0.62, -0.08),
-      new THREE.Vector3(0, -0.92, 0.18)
+      new THREE.Vector3(0, -0.64, -0.1),
+      new THREE.Vector3(0, -0.96, 0.2)
     ]);
-    const bowBody = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 26, 0.036, 8, false), bowPinkMat);
+    const bowBody = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 28, 0.038, 8, false), bowPinkMat);
     bowBody.castShadow = true;
     addOutline(bowBody, 1.15);
     bowGrp.add(bowBody);
 
-    const bowGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.26, 8), quiverBlackMat);
+    // Ornate Gold Bow Tips, Glowing Sakura Crystal Guard & Dangling Bow Charm
+    [0.95, -0.95].forEach(by => {
+      const tipCap = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.16, 6), goldClipMat);
+      tipCap.position.set(0, by, 0.2);
+      tipCap.rotation.x = by > 0 ? 0.55 : Math.PI - 0.55;
+      addOutline(tipCap, 1.12);
+      bowGrp.add(tipCap);
+    });
+
+    const bowGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.28, 8), quiverBlackMat);
     bowGrip.position.set(0, 0, 0.04);
     bowGrp.add(bowGrip);
 
-    // Dynamic Bowstring (3 vertices: top tip, draw point, bottom tip)
+    const bowGuard = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.018, 6, 14), goldClipMat);
+    bowGuard.rotation.y = Math.PI / 2;
+    bowGuard.position.set(0, 0, -0.02);
+    bowGrp.add(bowGuard);
+
+    const bowGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), new THREE.MeshBasicMaterial({ color: 0xff85c0 }));
+    bowGem.position.set(0, 0.02, -0.07);
+    bowGrp.add(bowGem);
+
+    const bowCharm = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), goldClipMat);
+    bowCharm.position.set(0, -0.78, 0.08);
+    bowGrp.add(bowCharm);
+
     const stringPos = new Float32Array([
-      0, 0.9, 0.18,
-      0, 0.0, 0.18,
-      0, -0.9, 0.18
+      0, 0.94, 0.2,
+      0, 0.0, 0.2,
+      0, -0.94, 0.2
     ]);
     const stringGeo = new THREE.BufferGeometry();
     stringGeo.setAttribute('position', new THREE.BufferAttribute(stringPos, 3));
-    const bowString = new THREE.Line(stringGeo, new THREE.LineBasicMaterial({ color: 0x4a322c }));
+    const bowString = new THREE.Line(stringGeo, new THREE.LineBasicMaterial({ color: 0xfff0d4 }));
     bowGrp.add(bowString);
 
-    // Nocked Arrow on Bow
     const nockedArrow = new THREE.Group();
     const naShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.95, 6), toonMat({ color: 0xd4ae7a }));
     naShaft.rotation.x = Math.PI / 2;
     naShaft.position.z = -0.28;
     nockedArrow.add(naShaft);
-    const naTip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.15, 6), toonMat({ color: 0xf5cc57 }));
+    const naTip = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.16, 6), toonMat({ color: 0xf5cc57 }));
     naTip.rotation.x = -Math.PI / 2;
     naTip.position.z = -0.8;
     nockedArrow.add(naTip);
@@ -2489,7 +3304,6 @@
     nockedArrow.add(naFletch);
     bowGrp.add(nockedArrow);
 
-    // Magic Circle Sigil in front of Bow when Charging
     const chargeSigilMat = new THREE.MeshBasicMaterial({
       map: createMagicCircleTexture('#f49bb4'),
       transparent: true,
@@ -2498,16 +3312,66 @@
       side: THREE.DoubleSide,
       depthWrite: false
     });
-    const chargeSigil = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), chargeSigilMat);
+    const chargeSigil = new THREE.Mesh(new THREE.PlaneGeometry(1.08, 1.08), chargeSigilMat);
     chargeSigil.position.set(0, 0, -0.45);
     bowGrp.add(chargeSigil);
 
-    // Right Arm (Pulls Bowstring)
+    const CHARGE_SPARK_COUNT = 18;
+    const chargeSparkGeo = new THREE.BufferGeometry();
+    const chargeSparkPos = new Float32Array(CHARGE_SPARK_COUNT * 3);
+    chargeSparkGeo.setAttribute('position', new THREE.BufferAttribute(chargeSparkPos, 3));
+    const chargeSparkMat = new THREE.PointsMaterial({
+      map: moteTex,
+      color: 0xffcce0,
+      size: 0.22,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const chargeSparks = new THREE.Points(chargeSparkGeo, chargeSparkMat);
+    chargeSparks.position.set(0, 0, -0.5);
+    bowGrp.add(chargeSparks);
+
+    const mikoAuraMat = new THREE.MeshBasicMaterial({
+      map: createMagicCircleTexture('#ff9ec8'),
+      color: 0xffb3d6,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const mikoAuraRing = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 2.35), mikoAuraMat);
+    mikoAuraRing.rotation.x = -Math.PI / 2;
+    mikoAuraRing.position.y = 0.045;
+    mikoRoot.add(mikoAuraRing);
+
+    const TRAJ_DOTS = 14;
+    const trajGroup = new THREE.Group();
+    const trajDots = [];
+    const trajDotGeo = new THREE.SphereGeometry(0.055, 8, 8);
+    for (let i = 0; i < TRAJ_DOTS; i++) {
+      const m = new THREE.Mesh(
+        trajDotGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffe48f,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      trajGroup.add(m);
+      trajDots.push(m);
+    }
+    scene.add(trajGroup);
+
     const rightArmPivot = new THREE.Group();
     rightArmPivot.position.set(0.27, 0.4, -0.02);
     mikoUpper.add(rightArmPivot);
 
-    const rightSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.42, 10), whiteClothMat);
+    const rightSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.175, 0.44, 12), whiteClothMat);
     rightSleeve.rotation.x = Math.PI / 2;
     rightSleeve.position.set(-0.08, -0.02, -0.18);
     rightSleeve.rotation.z = -0.35;
@@ -2515,7 +3379,12 @@
     addOutline(rightSleeve, 1.06);
     rightArmPivot.add(rightSleeve);
 
-    const rightCuff = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.024, 6, 12), redHakamaMat);
+    const rightDrape = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.3), pureWhiteMat);
+    rightDrape.position.set(-0.1, -0.16, -0.22);
+    addOutline(rightDrape, 1.06);
+    rightArmPivot.add(rightDrape);
+
+    const rightCuff = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.026, 6, 14), redHakamaMat);
     rightCuff.position.set(-0.14, -0.02, -0.37);
     rightArmPivot.add(rightCuff);
 
@@ -2572,18 +3441,29 @@
         tObj.radius = 0.62;
         const cMat = new THREE.MeshPhysicalMaterial({
           color: cfg.color,
-          emissive: new THREE.Color(cfg.color).multiplyScalar(0.35),
-          roughness: 0.14,
-          metalness: 0.08,
+          emissive: new THREE.Color(cfg.color).multiplyScalar(0.32),
+          roughness: 0.08,
+          metalness: 0.12,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.06,
+          envMapIntensity: 1.55,
           transmission: 0.35,
           transparent: true,
           opacity: 0.92
         });
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.2, 0.44, 12), cMat);
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.2, 0.44, 14), cMat);
         cup.position.y = 0.56;
         cup.castShadow = true;
         addOutline(cup, 1.06);
         root.add(cup);
+
+        const core = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.15, 0),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending })
+        );
+        core.position.y = 0.6;
+        root.add(core);
+        tObj.spinMesh = core;
 
         const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.28, 8), cMat);
         stem.position.y = 0.24;
@@ -2602,7 +3482,6 @@
           root.add(handle);
         });
 
-        // Subtle glowing aura ring
         const halo = new THREE.Mesh(
           new THREE.TorusGeometry(0.48, 0.022, 6, 20),
           new THREE.MeshBasicMaterial({ color: cfg.color, transparent: true, opacity: 0.65 })
@@ -2627,16 +3506,25 @@
         const gMat = new THREE.MeshPhysicalMaterial({
           color: cfg.color,
           emissive: new THREE.Color(cfg.color).multiplyScalar(0.45),
-          roughness: 0.1,
-          metalness: 0.1,
+          roughness: 0.06,
+          metalness: 0.14,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05,
+          envMapIntensity: 1.65,
           transparent: true,
-          opacity: 0.94
+          opacity: 0.95
         });
         const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), gMat);
         gem.castShadow = true;
         addOutline(gem, 1.07);
         root.add(gem);
         tObj.spinMesh = gem;
+
+        const innerGem = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.22, 0),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending })
+        );
+        gem.add(innerGem);
 
         const ring1 = new THREE.Mesh(
           new THREE.TorusGeometry(0.66, 0.032, 8, 28),
@@ -2665,7 +3553,6 @@
       } else if (cfg.kind === 'easel') {
         tObj.points = 300;
         tObj.radius = 1.15;
-        // Wooden A-Frame Easel Legs
         [[-0.55, 0.95, 0.08, 0.16], [0.55, 0.95, 0.08, -0.16], [0, 0.92, -0.45, 0]].forEach(([lx, ly, lz, rz], idx) => {
           const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 2.0, 0.11), barkMat);
           leg.position.set(lx, ly, lz);
@@ -2731,7 +3618,7 @@
     }
 
     // =========================================================================
-    // 7. PROJECTILES, SHATTER SHARDS, SHOCKWAVES & SAKURA PHOENIX ULTIMATE
+    // 7. PROJECTILES, 3D RIBBON TRAILS, SHATTER SHARDS, PORTALS & PHOENIX VFX
     // =========================================================================
     const fxGroup = new THREE.Group();
     scene.add(fxGroup);
@@ -2739,7 +3626,232 @@
     const arrows = [];
     const shards = [];
     const shockwaves = [];
+    const starbursts = [];
+    const magicPortals = [];
+    const burstPetals = [];
+    const ribbonTrails = [];
     let phoenixObj = null;
+
+    const impactLights = [];
+    for (let i = 0; i < 3; i++) {
+      const pl = new THREE.PointLight(0xff9ec8, 0, 11, 1.6);
+      scene.add(pl);
+      impactLights.push({ light: pl, age: 1, dur: 0.35, peak: 0 });
+    }
+    let impactLightIdx = 0;
+
+    function triggerImpactLight(pos, color = 0xff9ec8, peak = 3.2, dur = 0.36) {
+      const slot = impactLights[impactLightIdx];
+      impactLightIdx = (impactLightIdx + 1) % impactLights.length;
+      slot.light.position.copy(pos);
+      slot.light.color.set(color);
+      slot.light.intensity = peak;
+      slot.peak = peak;
+      slot.dur = dur;
+      slot.age = 0;
+    }
+
+    function createRibbonTrail(startPos, color = 0xf5cc57, width = 0.16, segments = 16) {
+      const points = [];
+      for (let i = 0; i < segments; i++) points.push(startPos.clone());
+      const positions = new Float32Array(segments * 2 * 3);
+      const colors = new Float32Array(segments * 2 * 3);
+      const baseCol = new THREE.Color(color);
+      for (let i = 0; i < segments; i++) {
+        const fade = Math.pow(1 - i / (segments - 1), 1.45);
+        for (let k = 0; k < 2; k++) {
+          const idx = (i * 2 + k) * 3;
+          colors[idx] = baseCol.r * fade;
+          colors[idx + 1] = baseCol.g * fade;
+          colors[idx + 2] = baseCol.b * fade;
+        }
+      }
+      const indices = [];
+      for (let i = 0; i < segments - 1; i++) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.setIndex(indices);
+      const mat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      fxGroup.add(mesh);
+
+      const trail = {
+        mesh,
+        geo,
+        mat,
+        points,
+        width,
+        segments,
+        detached: false,
+        fadeAge: 0,
+        fadeDur: 0.36
+      };
+      ribbonTrails.push(trail);
+      return trail;
+    }
+
+    const _rbTan = new THREE.Vector3();
+    const _rbView = new THREE.Vector3();
+    const _rbSide = new THREE.Vector3();
+    function updateRibbonGeometry(trail, headPos) {
+      const pts = trail.points;
+      if (headPos) {
+        for (let i = pts.length - 1; i > 0; i--) pts[i].copy(pts[i - 1]);
+        pts[0].copy(headPos);
+      }
+      const posAttr = trail.geo.attributes.position;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (i < pts.length - 1) _rbTan.subVectors(p, pts[i + 1]);
+        else _rbTan.subVectors(pts[i - 1], p);
+        if (_rbTan.lengthSq() < 1e-6) _rbTan.set(0, 0, -1);
+        else _rbTan.normalize();
+
+        _rbView.subVectors(camera.position, p).normalize();
+        _rbSide.crossVectors(_rbTan, _rbView);
+        if (_rbSide.lengthSq() < 1e-6) _rbSide.set(1, 0, 0);
+        else _rbSide.normalize();
+
+        const taper = (1 - i / (pts.length - 1)) * trail.width;
+        posAttr.setXYZ(i * 2, p.x + _rbSide.x * taper, p.y + _rbSide.y * taper, p.z + _rbSide.z * taper);
+        posAttr.setXYZ(i * 2 + 1, p.x - _rbSide.x * taper, p.y - _rbSide.y * taper, p.z - _rbSide.z * taper);
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    const starburstTex = (function createStarburstTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, 256, 256);
+      const drawRay = (rot, len, w) => {
+        ctx.save();
+        ctx.translate(128, 128);
+        ctx.rotate(rot);
+        const g = ctx.createLinearGradient(0, -len, 0, len);
+        g.addColorStop(0, 'rgba(255,255,255,0)');
+        g.addColorStop(0.5, 'rgba(255,255,255,1)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(0, -len);
+        ctx.quadraticCurveTo(w, 0, 0, len);
+        ctx.quadraticCurveTo(-w, 0, 0, -len);
+        ctx.fill();
+        ctx.restore();
+      };
+      drawRay(0, 124, 18);
+      drawRay(Math.PI / 2, 124, 18);
+      drawRay(Math.PI / 4, 72, 9);
+      drawRay(-Math.PI / 4, 72, 9);
+      const core = ctx.createRadialGradient(128, 128, 2, 128, 128, 42);
+      core.addColorStop(0, 'rgba(255,255,255,1)');
+      core.addColorStop(0.5, 'rgba(255,255,255,0.65)');
+      core.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = core;
+      ctx.fillRect(0, 0, 256, 256);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    })();
+
+    function spawnStarburst(pos, color = 0xffe48f, maxScale = 2.4) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: starburstTex,
+        color,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+      mesh.position.copy(pos);
+      mesh.lookAt(camera.position);
+      mesh.rotation.z = Math.random() * Math.PI;
+      fxGroup.add(mesh);
+      starbursts.push({ mesh, age: 0, dur: 0.34, maxScale });
+    }
+
+    const portalCyanTex = createMagicCircleTexture('#7ce8ff');
+    const portalPinkTex = createMagicCircleTexture('#ff85c0');
+    function spawnMagicPortal(pos, color = 0x7ce8ff, lookTarget = null, scale = 1.15) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: color === 0x7ce8ff ? portalCyanTex : portalPinkTex,
+        color,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(scale, scale), mat);
+      mesh.position.copy(pos);
+      if (lookTarget) mesh.lookAt(lookTarget);
+      fxGroup.add(mesh);
+      magicPortals.push({ mesh, age: 0, dur: 0.85, baseScale: scale });
+    }
+
+    function spawnPetalExplosion(pos, color = 0xffb8d6, count = 16) {
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.95,
+          side: THREE.DoubleSide
+        });
+        const mesh = new THREE.Mesh(petalGeo, mat);
+        mesh.position.copy(pos);
+        mesh.scale.setScalar(1.35 + Math.random() * 0.95);
+        const speed = 2.4 + Math.random() * 4.8;
+        const a = Math.random() * Math.PI * 2;
+        const elev = (Math.random() - 0.15) * Math.PI * 0.65;
+        const vel = new THREE.Vector3(
+          Math.cos(a) * Math.cos(elev) * speed,
+          Math.sin(elev) * speed + 1.8,
+          Math.sin(a) * Math.cos(elev) * speed
+        );
+        fxGroup.add(mesh);
+        burstPetals.push({
+          mesh,
+          vel,
+          rot: new THREE.Vector3(Math.random() * 9, Math.random() * 9, Math.random() * 9),
+          age: 0,
+          life: 0.95 + Math.random() * 0.55
+        });
+      }
+    }
+
+    function stickArrowOnEasel(easelTarget, worldHitPos, arrowDir, skillMode = 0) {
+      const localPos = easelTarget.root.worldToLocal(worldHitPos.clone());
+      const stuck = new THREE.Group();
+      const accent = skillMode === 1 ? 0xff7ab8 : skillMode === 2 ? 0x6ce8ff : 0xf5cc57;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.82, 6), toonMat({ color: 0xd4ae7a }));
+      shaft.rotation.x = Math.PI / 2;
+      shaft.position.z = 0.32;
+      stuck.add(shaft);
+      const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.16), toonMat({ color: accent }));
+      fletch.position.z = 0.68;
+      stuck.add(fletch);
+      stuck.position.copy(localPos);
+      stuck.position.z = 0.2;
+      stuck.rotation.y = (Math.random() - 0.5) * 0.16;
+      stuck.rotation.x = (Math.random() - 0.5) * 0.14;
+      easelTarget.root.add(stuck);
+    }
 
     function createArrowMesh(skillMode = 0) {
       const g = new THREE.Group();
@@ -2752,12 +3864,24 @@
       g.add(shaft);
 
       const tip = new THREE.Mesh(
-        new THREE.ConeGeometry(0.06, 0.2, 6),
+        new THREE.ConeGeometry(0.062, 0.22, 6),
         new THREE.MeshBasicMaterial({ color: accent })
       );
       tip.rotation.x = -Math.PI / 2;
       tip.position.z = -0.58;
       g.add(tip);
+
+      const tipHalo = new THREE.Mesh(
+        new THREE.TorusGeometry(skillMode > 0 ? 0.13 : 0.075, 0.016, 6, 14),
+        new THREE.MeshBasicMaterial({
+          color: accent,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending
+        })
+      );
+      tipHalo.position.z = -0.48;
+      g.add(tipHalo);
 
       const fletch = new THREE.Mesh(
         new THREE.BoxGeometry(0.14, 0.02, 0.2),
@@ -2766,31 +3890,16 @@
       fletch.position.z = 0.42;
       g.add(fletch);
 
-      // Glowing trail tail
-      const trail = new THREE.Mesh(
-        new THREE.ConeGeometry(skillMode > 0 ? 0.13 : 0.065, skillMode > 0 ? 1.8 : 1.0, 8),
-        new THREE.MeshBasicMaterial({
-          color: accent,
-          transparent: true,
-          opacity: skillMode > 0 ? 0.72 : 0.45,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false
-        })
-      );
-      trail.rotation.x = Math.PI / 2;
-      trail.position.z = 0.95;
-      g.add(trail);
-
       return g;
     }
 
     function spawnShockwave(pos, color = 0xff9ec8, maxScale = 3.2) {
       const mesh = new THREE.Mesh(
-        new THREE.RingGeometry(0.25, 0.42, 24),
+        new THREE.RingGeometry(0.24, 0.42, 28),
         new THREE.MeshBasicMaterial({
           color,
           transparent: true,
-          opacity: 0.9,
+          opacity: 0.92,
           side: THREE.DoubleSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false
@@ -2800,29 +3909,51 @@
       mesh.lookAt(camera.position);
       fxGroup.add(mesh);
       shockwaves.push({ mesh, age: 0, dur: 0.42, maxScale });
+
+      const hRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.3, 0.42, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      hRing.position.copy(pos);
+      hRing.rotation.x = -Math.PI / 2;
+      fxGroup.add(hRing);
+      shockwaves.push({ mesh: hRing, age: 0, dur: 0.46, maxScale: maxScale * 0.9 });
     }
 
     function spawnShatterBurst(pos, color = 0xff9ec8, count = 16) {
       const geo = new THREE.OctahedronGeometry(0.11, 0);
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
       for (let i = 0; i < count; i++) {
-        const m = new THREE.Mesh(geo, mat.clone());
+        const isSpark = i % 3 === 0;
+        const mat = new THREE.MeshBasicMaterial({
+          color: isSpark ? 0xffffff : color,
+          transparent: true,
+          opacity: 0.95
+        });
+        const m = new THREE.Mesh(geo, mat);
         m.position.copy(pos);
-        const speed = 2.6 + Math.random() * 5.2;
+        m.scale.setScalar(isSpark ? 0.65 : 0.85 + Math.random() * 0.55);
+        const speed = 2.8 + Math.random() * 5.6;
         const theta = Math.random() * Math.PI * 2;
-        const phi = Math.random() * Math.PI * 0.7;
+        const phi = Math.random() * Math.PI * 0.72;
         const vel = new THREE.Vector3(
           Math.cos(theta) * Math.sin(phi) * speed,
-          Math.cos(phi) * speed + 2.2,
+          Math.cos(phi) * speed + 2.4,
           Math.sin(theta) * Math.sin(phi) * speed
         );
         fxGroup.add(m);
         shards.push({
           mesh: m,
           vel,
-          rot: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
+          rot: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
           age: 0,
-          life: 0.85 + Math.random() * 0.45
+          life: 0.88 + Math.random() * 0.48
         });
       }
     }
@@ -2831,7 +3962,7 @@
     // 8. GAME STATE, HUD, POPUPS & SCORING LOGIC
     // =========================================================================
     const state = {
-      phase: 'title', // title | playing | transition | summary
+      phase: 'title',
       round: 1,
       maxRounds: 3,
       arrowsLeft: 6,
@@ -2842,9 +3973,9 @@
       shotsFired: 0,
       shotsHit: 0,
       sp: 40,
-      armedSkill: 0, // 0=none, 1=Sakura Blast, 2=5 Homing Arrows
-      camMode: 'third', // third | diorama | orbit
-      lightMood: 'sun', // sun | golden | moon
+      armedSkill: 0,
+      camMode: 'third',
+      lightMood: 'sun',
       beamsOn: true,
       charging: false,
       chargeVal: 0,
@@ -2854,12 +3985,13 @@
       lockedTarget: null,
       aimWorldPos: new THREE.Vector3(0, 1.8, -9.5),
       shake: 0,
+      chromaKick: 0,
+      hitStop: 0,
       roundAdvanceTimer: 0,
       blinkTimer: 2.5,
       isBlinking: false
     };
 
-    // DOM References
     const hudEl = document.getElementById('hud');
     const hudRound = document.getElementById('hud-round');
     const hudScore = document.getElementById('hud-score');
@@ -2945,18 +4077,24 @@
         skyUniforms.uTopColor.value.set(0x5da9e9);
         skyUniforms.uMidColor.value.set(0x9bd3f7);
         skyUniforms.uBotColor.value.set(0xe6f4fc);
+        skyUniforms.uSunColor.value.set(0xfff7dc);
+        skyUniforms.uNightMix.value = 0.0;
         scene.fog.color.set(0xd8ecfa);
         cloudMat.color.set(0xffffff);
       } else if (state.lightMood === 'golden') {
         skyUniforms.uTopColor.value.set(0x7c6ea3);
         skyUniforms.uMidColor.value.set(0xf2a78e);
         skyUniforms.uBotColor.value.set(0xffe0b8);
+        skyUniforms.uSunColor.value.set(0xffd296);
+        skyUniforms.uNightMix.value = 0.18;
         scene.fog.color.set(0xf5cbb2);
         cloudMat.color.set(0xffebd6);
       } else {
         skyUniforms.uTopColor.value.set(0x131d38);
         skyUniforms.uMidColor.value.set(0x2b3c66);
         skyUniforms.uBotColor.value.set(0x4b5c8a);
+        skyUniforms.uSunColor.value.set(0xdcebff);
+        skyUniforms.uNightMix.value = 1.0;
         scene.fog.color.set(0x364770);
         cloudMat.color.set(0xb6c8e8);
       }
@@ -3039,13 +4177,12 @@
         btnCam.textContent = '🏞️ มุมกว้างฉาก';
       } else {
         btnCam.textContent = '🔄 ชม 360°';
-        orbitControls.target.set(0, 1.6, -2.5);
-        camera.position.set(8.8, 6.2, 13.2);
+        orbitControls.target.set(0, 1.6, 1.8);
         orbitControls.update();
       }
     }
 
-    function registerHit(target, hitPoint, mult = 1, labelOverride = null) {
+    function registerHit(target, hitPoint, mult = 1, labelOverride = null, skillMode = 0, arrowDir = null) {
       if (!target.alive) return;
 
       let basePts = target.points;
@@ -3067,16 +4204,22 @@
           label = 'โดนเป้า';
         }
         SFX.playWoodThud(isBullseye);
-        spawnShockwave(hitPoint, isBullseye ? 0xf5cc57 : 0xff9ec8, isBullseye ? 2.8 : 1.7);
-        spawnShatterBurst(hitPoint, 0xf5cc57, isBullseye ? 14 : 7);
+        stickArrowOnEasel(target, hitPoint, arrowDir, skillMode);
+        spawnShockwave(hitPoint, isBullseye ? 0xf5cc57 : 0xff9ec8, isBullseye ? 3.1 : 1.9);
+        spawnStarburst(hitPoint, isBullseye ? 0xffe48f : 0xffc2dc, isBullseye ? 3.2 : 1.9);
+        spawnShatterBurst(hitPoint, 0xf5cc57, isBullseye ? 16 : 8);
+        if (isBullseye) spawnPetalExplosion(hitPoint, 0xffd27d, 14);
+        triggerImpactLight(hitPoint, isBullseye ? 0xffe07a : 0xffa8cc, isBullseye ? 4.2 : 2.4);
       } else {
-        // Crystal chalice or floating gem shatters!
         target.alive = false;
         targetGroup.remove(target.root);
         rebuildTargetHitList();
         SFX.playCrystalShatter();
-        spawnShockwave(hitPoint, target.color, 2.6);
-        spawnShatterBurst(hitPoint, target.color, 18);
+        spawnShockwave(hitPoint, target.color, 2.8);
+        spawnStarburst(hitPoint, target.color, 2.8);
+        spawnShatterBurst(hitPoint, target.color, 20);
+        spawnPetalExplosion(hitPoint, target.color, 12);
+        triggerImpactLight(hitPoint, target.color, 3.6);
         label = target.kind === 'chalice' ? '✨ จอกคริสตัล!' : '💎 อัญมณี!';
       }
 
@@ -3089,7 +4232,9 @@
       state.score += totalGain;
       state.roundScores[state.round - 1] += totalGain;
       state.sp = Math.min(100, state.sp + (isBullseye ? 24 : 18));
-      state.shake = Math.max(state.shake, isBullseye || mult > 1 ? 0.28 : 0.14);
+      state.shake = Math.max(state.shake, isBullseye || mult > 1 ? 0.32 : 0.16);
+      state.chromaKick = Math.max(state.chromaKick, isBullseye || mult >= 2 ? 0.95 : 0.42);
+      if (isBullseye || mult >= 2) state.hitStop = Math.max(state.hitStop, 0.032);
 
       triggerReticleHitFlash();
       spawnPopup(hitPoint, `${labelOverride || label} +${totalGain}`, isBullseye || mult >= 2);
@@ -3140,12 +4285,20 @@
       state.shotsHit = 0;
       state.sp = 40;
       state.armedSkill = 0;
+      state.charging = false;
+      state.chargeVal = 0;
+      state.shake = 0;
+      state.chromaKick = 0;
+      state.hitStop = 0;
 
-      // Clear active arrows
-      arrows.forEach(a => fxGroup.remove(a.mesh));
+      arrows.forEach(a => {
+        fxGroup.remove(a.mesh);
+        if (a.trail) a.trail.detached = true;
+      });
       arrows.length = 0;
       if (phoenixObj) {
         fxGroup.remove(phoenixObj.mesh);
+        if (phoenixObj.trails) phoenixObj.trails.forEach(tr => { tr.detached = true; });
         phoenixObj = null;
       }
 
@@ -3201,11 +4354,16 @@
       mesh.lookAt(origin.clone().add(dir));
       fxGroup.add(mesh);
 
+      const trailColor = skillMode === 1 ? 0xff7ab8 : skillMode === 2 ? 0x7ce8ff : 0xffe082;
+      const trailWidth = skillMode > 0 ? 0.19 : 0.11;
+      const trail = createRibbonTrail(origin, trailColor, trailWidth, skillMode > 0 ? 18 : 14);
+
       arrows.push({
         mesh,
         vel: dir.multiplyScalar(speed),
         skillMode,
         homingTarget,
+        trail,
         age: 0,
         hit: false
       });
@@ -3229,23 +4387,39 @@
         state.sp -= 35;
         SFX.playSkill(1);
         fireSingleArrow(origin, aimTarget, 1.0, 1, state.lockedTarget);
-        spawnShockwave(origin, 0xff85c0, 1.8);
+        spawnMagicPortal(origin, 0xff85c0, aimTarget, 1.45);
+        spawnShockwave(origin, 0xff85c0, 2.1);
+        spawnStarburst(origin, 0xff9ec8, 2.0);
+        triggerImpactLight(origin, 0xff85c0, 3.0);
+        state.chromaKick = Math.max(state.chromaKick, 0.55);
       } else if (skillUsed === 2 && state.sp >= 50) {
         state.sp -= 50;
         SFX.playSkill(2);
         const aliveList = targets.filter(t => t.alive);
         for (let i = 0; i < 5; i++) {
-          const offset = new THREE.Vector3((i - 2) * 0.42, 0.25 + (i % 2) * 0.28, 0.15);
-          const spOrigin = origin.clone().add(offset);
+          const arcAng = ((i - 2) / 2) * 0.72;
+          const spOrigin = new THREE.Vector3(
+            mikoRoot.position.x + Math.sin(arcAng) * 1.85,
+            mikoRoot.position.y + 1.55 + Math.cos(arcAng) * 0.95,
+            mikoRoot.position.z - 0.15
+          );
           const pick = aliveList.length > 0 ? aliveList[i % aliveList.length] : null;
-          const dest = pick ? pick.hitMesh.getWorldPosition(new THREE.Vector3()) : aimTarget.clone().add(offset);
+          const dest = pick ? pick.hitMesh.getWorldPosition(new THREE.Vector3()) : aimTarget.clone().add(new THREE.Vector3((i - 2) * 0.5, 0, 0));
+          spawnMagicPortal(spOrigin, 0x7ce8ff, dest, 1.05);
+          spawnStarburst(spOrigin, 0x9cf0ff, 1.35);
           fireSingleArrow(spOrigin, dest, 1.0, 2, pick);
         }
-        spawnShockwave(origin, 0x7ce8ff, 2.5);
+        spawnShockwave(origin, 0x7ce8ff, 2.8);
+        triggerImpactLight(origin, 0x7ce8ff, 3.6);
+        state.chromaKick = Math.max(state.chromaKick, 0.65);
       } else {
         skillUsed = 0;
         SFX.playShoot(power);
         fireSingleArrow(origin, aimTarget, power, 0, null);
+        if (power >= 0.85) {
+          spawnStarburst(origin, 0xffe48f, 1.4);
+          spawnShockwave(origin, 0xffe48f, 1.3);
+        }
       }
 
       state.armedSkill = 0;
@@ -3262,44 +4436,86 @@
       SFX.playSkill(3);
       updateHUD();
 
-      // Show Anime Cut-In Banner
       ultCutin.classList.add('show');
       setTimeout(() => ultCutin.classList.remove('show'), 1450);
 
-      // Build Sculpted 3D Sakura Phoenix
       const pg = new THREE.Group();
-      const pMat = new THREE.MeshBasicMaterial({ color: 0xff85b3 });
-      const goldMat = new THREE.MeshBasicMaterial({ color: 0xf5cc57 });
-      const body = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.2, 8), pMat);
-      body.rotation.x = -Math.PI / 2;
-      pg.add(body);
-
-      const leftWing = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 1.1), goldMat);
-      leftWing.position.set(-1.35, 0.1, 0.2);
-      pg.add(leftWing);
-
-      const rightWing = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 1.1), goldMat);
-      rightWing.position.set(1.35, 0.1, 0.2);
-      pg.add(rightWing);
-
-      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.8, 7), new THREE.MeshBasicMaterial({
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0xfff5d6 });
+      const pinkFireMat = new THREE.MeshBasicMaterial({ color: 0xff73ad });
+      const goldMat = new THREE.MeshBasicMaterial({ color: 0xffd25a });
+      const auraMat = new THREE.MeshBasicMaterial({
         color: 0xffb3d9,
         transparent: true,
-        opacity: 0.78,
-        blending: THREE.AdditiveBlending
-      }));
-      tail.rotation.x = Math.PI / 2;
-      tail.position.z = 2.0;
-      pg.add(tail);
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
 
-      pg.position.set(0, 2.6, 8.0);
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.35, 10), pinkFireMat);
+      body.rotation.x = -Math.PI / 2;
+      pg.add(body);
+      const chestGlow = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), coreMat);
+      chestGlow.position.z = -0.35;
+      pg.add(chestGlow);
+      const crest = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.9, 6), goldMat);
+      crest.position.set(0, 0.42, -0.75);
+      crest.rotation.x = 0.7;
+      pg.add(crest);
+
+      const buildWing = (side) => {
+        const wPivot = new THREE.Group();
+        wPivot.position.set(side * 0.32, 0.12, -0.1);
+        for (let f = 0; f < 5; f++) {
+          const feather = new THREE.Mesh(
+            new THREE.BoxGeometry(2.6 - f * 0.28, 0.08, 0.42 - f * 0.04),
+            f % 2 === 0 ? goldMat : pinkFireMat
+          );
+          feather.position.set(side * (1.25 - f * 0.12), 0, f * 0.28);
+          feather.rotation.y = side * (-0.18 - f * 0.12);
+          wPivot.add(feather);
+        }
+        return wPivot;
+      };
+      const leftWing = buildWing(-1);
+      const rightWing = buildWing(1);
+      pg.add(leftWing, rightWing);
+
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.06, 8, 28), auraMat);
+      halo.position.z = 0.35;
+      pg.add(halo);
+
+      [-0.45, 0, 0.45].forEach((tx, idx) => {
+        const plume = new THREE.Mesh(new THREE.ConeGeometry(0.26, 3.2 - Math.abs(tx), 7), idx === 1 ? goldMat : auraMat);
+        plume.rotation.x = Math.PI / 2;
+        plume.position.set(tx, 0.05, 2.25);
+        plume.rotation.y = tx * 0.25;
+        pg.add(plume);
+      });
+
+      const pLight = new THREE.PointLight(0xff94c4, 4.5, 16, 1.5);
+      pg.add(pLight);
+
+      const startPos = new THREE.Vector3(0, 2.6, 8.2);
+      pg.position.copy(startPos);
       fxGroup.add(pg);
-      phoenixObj = { mesh: pg, leftWing, rightWing, age: 0, hitSet: new Set() };
-      state.shake = 0.35;
+
+      const trails = [
+        createRibbonTrail(startPos, 0xffd45c, 0.48, 22),
+        createRibbonTrail(startPos.clone().add(new THREE.Vector3(-2.4, 0, 0)), 0xff7ab8, 0.32, 20),
+        createRibbonTrail(startPos.clone().add(new THREE.Vector3(2.4, 0, 0)), 0xff7ab8, 0.32, 20)
+      ];
+
+      spawnMagicPortal(new THREE.Vector3(0, 2.5, 6.8), 0xff85c0, new THREE.Vector3(0, 2.5, -10), 3.6);
+      spawnShockwave(new THREE.Vector3(0, 2.5, 6.8), 0xffd45c, 4.8);
+
+      phoenixObj = { mesh: pg, leftWing, rightWing, halo, trails, age: 0, hitSet: new Set() };
+      state.shake = 0.42;
+      state.chromaKick = 1.0;
     }
 
     // =========================================================================
-    // 10. AIM RAYCASTING & INPUT HANDLERS (MOUSE, TOUCH, KEYBOARD)
+    // 10. AIM RAYCASTING & INPUT HANDLERS
     // =========================================================================
     const raycaster = new THREE.Raycaster();
     const aimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 9.2);
@@ -3338,7 +4554,6 @@
       reticleEl.classList.toggle('locked', Boolean(state.lockedTarget));
     }
 
-    // Canvas Pointer Events
     canvas.addEventListener('pointermove', (e) => {
       updatePointerAim(e.clientX, e.clientY);
     });
@@ -3357,7 +4572,6 @@
       if (state.charging) releaseShot();
     });
 
-    // HUD Buttons
     document.getElementById('btn-start').addEventListener('click', startGame);
     document.getElementById('btn-replay').addEventListener('click', startGame);
 
@@ -3407,7 +4621,6 @@
       triggerUltimatePhoenix();
     });
 
-    // Keyboard Shortcuts
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       if (k === 'c' && state.phase === 'playing') {
@@ -3427,7 +4640,6 @@
       }
     });
 
-    // Resize Handler
     window.addEventListener('resize', () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -3445,11 +4657,69 @@
 
     function animate() {
       requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+
+      let dt = rawDt;
+      if (state.hitStop > 0) {
+        state.hitStop = Math.max(0, state.hitStop - rawDt);
+        dt = rawDt * 0.14;
+      }
       elapsed += dt;
 
-      // 1. Ambient Sunbeams, Dappled Light, Motes, Lanterns, Pond Lilies & Sakura Petals
+      state.chromaKick = Math.max(0, state.chromaKick - rawDt * 3.4);
+      gradePass.uniforms.uChroma.value = state.chromaKick;
+      windUniforms.uWindTime.value = elapsed;
+      skyUniforms.uTime.value = elapsed;
+
+      // 1. Ambient Sunbeams, Dappled Light, Motes, Tree Sway, Lanterns, Clouds & Petals
       sunbeamUniforms.uTime.value = elapsed;
+      waterfallTex.offset.y += dt * 1.15;
+      waterfallMists.forEach(m => {
+        m.mesh.position.y = m.baseY + Math.sin(elapsed * 2.6 + m.phase) * 0.18;
+        m.mesh.scale.setScalar(0.92 + Math.sin(elapsed * 3.1 + m.phase) * 0.12);
+      });
+      hangingShides.forEach(s => {
+        s.pivot.rotation.z = Math.sin(elapsed * 2.2 + s.phase) * 0.16;
+      });
+      koiList.forEach(k => {
+        const a = elapsed * k.speed + k.phase;
+        const nx = k.cx + Math.cos(a) * k.rx;
+        const nz = k.cz + Math.sin(a) * k.rz;
+        k.mesh.position.set(nx, 0.15, nz);
+        k.mesh.rotation.y = Math.atan2(-Math.sin(a) * k.rx, Math.cos(a) * k.rz);
+        k.tail.rotation.y = Math.sin(elapsed * 11 + k.phase) * 0.42;
+      });
+      skyLanterns.forEach(sl => {
+        sl.mesh.position.y = sl.baseY + Math.sin(elapsed * 0.8 + sl.phase) * 0.45;
+        sl.mesh.position.x = sl.baseX + Math.cos(elapsed * 0.5 + sl.phase) * 0.35;
+        sl.mesh.rotation.y += dt * 0.25;
+      });
+      spiritButterflies.forEach(bf => {
+        const a = elapsed * bf.speed + bf.phase;
+        const nx = bf.cx + Math.cos(a) * bf.rad;
+        const nz = bf.cz + Math.sin(a * 1.3) * bf.rad * 0.85;
+        const ny = bf.cy + Math.sin(elapsed * 3.4 + bf.phase) * 0.26;
+        bf.mesh.position.set(nx, ny, nz);
+        bf.mesh.rotation.y = -a;
+        const flap = Math.sin(elapsed * 16 + bf.phase) * 0.72;
+        bf.lWing.rotation.y = flap;
+        bf.rWing.rotation.y = -flap;
+      });
+      skyCranes.forEach(cr => {
+        const a = elapsed * cr.speed + cr.phase;
+        const nx = cr.cx + Math.cos(a) * cr.rx;
+        const nz = cr.cz + Math.sin(a) * cr.rz;
+        cr.mesh.position.set(nx, cr.cy + Math.sin(elapsed * 1.1 + cr.phase) * 0.5, nz);
+        cr.mesh.rotation.y = Math.atan2(-Math.sin(a) * cr.rx, Math.cos(a) * cr.rz);
+        const flap = Math.sin(elapsed * 5.2 + cr.phase) * 0.35;
+        cr.lWing.rotation.z = flap;
+        cr.rWing.rotation.z = -flap;
+      });
+
+      swayingCanopies.forEach(c => {
+        c.pivot.rotation.z = Math.sin(elapsed * 1.45 + c.phase) * 0.032;
+        c.pivot.rotation.x = Math.cos(elapsed * 1.15 + c.phase) * 0.02;
+      });
       dappledPools.forEach(pool => {
         pool.position.x = pool.userData.baseX + Math.sin(elapsed * 0.9 + pool.userData.phase) * 0.14;
         pool.position.z = pool.userData.baseZ + Math.cos(elapsed * 0.7 + pool.userData.phase) * 0.1;
@@ -3492,10 +4762,26 @@
 
       // 2. Chibi Miko Breathing, Blinking, Hair Sway & Bow Draw Pose
       mikoUpper.position.y = 1.02 + Math.sin(elapsed * 2.8) * 0.016;
+      ahogePivot.rotation.z = Math.sin(elapsed * 4.2) * 0.14;
+      ahogePivot.rotation.x = Math.cos(elapsed * 3.1) * 0.08;
       twinTails.forEach(t => {
-        t.pivot.rotation.z = Math.sin(elapsed * 2.4 + t.side) * 0.06;
-        t.pivot.rotation.x = 0.05 + Math.cos(elapsed * 2.0) * 0.04;
+        t.pivot.rotation.z = Math.sin(elapsed * 2.4 + t.side) * 0.075;
+        t.pivot.rotation.x = 0.06 + Math.cos(elapsed * 2.0) * 0.05;
       });
+      hairTassels.forEach(ht => {
+        ht.pivot.rotation.z = Math.sin(elapsed * 3.2 + ht.side) * 0.12;
+      });
+      backRibbons.forEach(br => {
+        br.pivot.rotation.x = Math.sin(elapsed * 2.9 + br.side) * 0.11;
+        br.pivot.rotation.z = Math.cos(elapsed * 2.3 + br.side) * 0.07;
+      });
+      mikoWisp.position.set(
+        Math.cos(elapsed * 1.65) * 0.88,
+        1.78 + Math.sin(elapsed * 2.6) * 0.16,
+        Math.sin(elapsed * 1.65) * 0.65
+      );
+      mikoWisp.rotation.y += dt * 2.2;
+      mikoWisp.rotation.x = Math.sin(elapsed * 2.1) * 0.3;
 
       state.blinkTimer -= dt;
       if (state.blinkTimer <= 0) {
@@ -3514,7 +4800,6 @@
 
       if (state.phase === 'playing' && state.camMode !== 'orbit') {
         resolveAim3D();
-        // Aim Miko's upper body softly toward target
         const dx = state.aimWorldPos.x - mikoRoot.position.x;
         const dy = state.aimWorldPos.y - (mikoRoot.position.y + 1.45);
         const dz = mikoRoot.position.z - state.aimWorldPos.z;
@@ -3527,7 +4812,6 @@
         leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, 0, dt * 5);
       }
 
-      // Charging Bow Animation & Reticle Charge Arc
       if (state.charging) {
         state.chargeVal = Math.min(1, state.chargeVal + dt * 1.35);
       } else {
@@ -3535,7 +4819,7 @@
       }
 
       const pull = state.chargeVal * 0.38;
-      bowString.geometry.attributes.position.setZ(1, 0.18 + pull);
+      bowString.geometry.attributes.position.setZ(1, 0.2 + pull);
       bowString.geometry.attributes.position.needsUpdate = true;
       nockedArrow.position.z = pull;
       nockedArrow.visible = state.arrowsLeft > 0 || state.phase !== 'playing';
@@ -3544,6 +4828,55 @@
       chargeSigil.rotation.z += dt * (1.8 + state.chargeVal * 3.5);
       chargeSigil.scale.setScalar(0.45 + state.chargeVal * 0.72);
       chargeSigilMat.opacity = state.chargeVal * 0.78;
+
+      chargeSparkMat.opacity = state.chargeVal * 0.85;
+      if (state.chargeVal > 0.02) {
+        const spAttr = chargeSparkGeo.attributes.position;
+        for (let i = 0; i < CHARGE_SPARK_COUNT; i++) {
+          const cycle = ((elapsed * 1.9 + i / CHARGE_SPARK_COUNT) % 1);
+          const rad = (1 - cycle) * (0.45 + state.chargeVal * 0.55);
+          const ang = cycle * Math.PI * 4 + i * 1.35;
+          spAttr.setXYZ(i, Math.cos(ang) * rad, Math.sin(ang) * rad, (cycle - 0.5) * 0.55);
+        }
+        spAttr.needsUpdate = true;
+      }
+
+      const auraTargetOp = state.armedSkill > 0 ? 0.68 : (state.sp >= 100 ? 0.48 : (state.sp >= 35 ? 0.2 : 0));
+      mikoAuraMat.opacity = THREE.MathUtils.lerp(mikoAuraMat.opacity, auraTargetOp, rawDt * 6);
+      if (mikoAuraMat.opacity > 0.01) {
+        mikoAuraRing.rotation.z -= dt * (state.armedSkill > 0 ? 2.2 : 0.85);
+        const auraCol = state.armedSkill === 2 ? 0x7ce8ff : (state.sp >= 100 ? 0xffd45c : 0xff9ec8);
+        mikoAuraMat.color.setHex(auraCol);
+        mikoAuraRing.scale.setScalar(0.95 + Math.sin(elapsed * 4) * 0.05);
+      }
+
+      if (state.phase === 'playing' && state.charging && state.camMode !== 'orbit') {
+        const origin = getBowWorldTip();
+        const aimDest = state.lockedTarget
+          ? state.lockedTarget.hitMesh.getWorldPosition(new THREE.Vector3())
+          : state.aimWorldPos;
+        const power = Math.max(0.28, state.chargeVal);
+        const speed = 28 + power * 24;
+        const initVel = aimDest.clone().sub(origin).normalize().multiplyScalar(speed);
+        const totalDist = origin.distanceTo(aimDest);
+        const estTime = Math.min(0.65, totalDist / speed);
+        const dotColor = state.armedSkill === 1 ? 0xff85c0 : (state.armedSkill === 2 ? 0x7ce8ff : (state.lockedTarget ? 0xff6289 : 0xffe48f));
+        for (let i = 0; i < TRAJ_DOTS; i++) {
+          const frac = (i + 1) / TRAJ_DOTS;
+          const tSim = frac * estTime;
+          const d = trajDots[i];
+          d.position.set(
+            origin.x + initVel.x * tSim,
+            origin.y + initVel.y * tSim - 0.5 * 5.8 * tSim * tSim,
+            origin.z + initVel.z * tSim
+          );
+          d.material.color.setHex(dotColor);
+          d.material.opacity = (1 - frac * 0.55) * Math.min(1, state.chargeVal * 1.8) * 0.85;
+          d.scale.setScalar(1.15 - frac * 0.45);
+        }
+      } else {
+        for (let i = 0; i < TRAJ_DOTS; i++) trajDots[i].material.opacity = 0;
+      }
 
       const dashOffset = 188.5 * (1 - state.chargeVal);
       retChargeArc.style.strokeDashoffset = `${dashOffset}`;
@@ -3589,14 +4922,13 @@
         const prevPos = a.mesh.position.clone();
         a.mesh.position.addScaledVector(a.vel, dt);
         a.mesh.lookAt(a.mesh.position.clone().add(a.vel));
+        if (a.trail) updateRibbonGeometry(a.trail, a.mesh.position);
 
-        // Collision check against all alive targets
         let impacted = false;
         for (let j = 0; j < targets.length; j++) {
           const t = targets[j];
           if (!t.alive || !t.hitMesh) continue;
           const center = t.hitMesh.getWorldPosition(new THREE.Vector3());
-          // Closest point on segment prevPos -> currentPos
           const seg = a.mesh.position.clone().sub(prevPos);
           const segLenSq = seg.lengthSq();
           let proj = 0;
@@ -3607,18 +4939,20 @@
           if (closest.distanceTo(center) <= t.radius + (a.skillMode === 1 ? 0.45 : 0.16)) {
             impacted = true;
             if (a.skillMode === 1) {
-              // Sakura Blast AoE x2!
-              spawnShockwave(closest, 0xff7ab8, 4.4);
-              spawnShatterBurst(closest, 0xffb3cf, 22);
+              spawnShockwave(closest, 0xff7ab8, 4.8);
+              spawnStarburst(closest, 0xff9ec8, 4.2);
+              spawnShatterBurst(closest, 0xffb3cf, 24);
+              spawnPetalExplosion(closest, 0xff8fc6, 26);
+              triggerImpactLight(closest, 0xff7ab8, 5.2, 0.48);
               targets.forEach(other => {
                 if (!other.alive || !other.hitMesh) return;
                 const oc = other.hitMesh.getWorldPosition(new THREE.Vector3());
-                if (oc.distanceTo(closest) <= 4.0) {
-                  registerHit(other, oc, 2, '🌸 ระเบิดซากุระ!');
+                if (oc.distanceTo(closest) <= 4.2) {
+                  registerHit(other, oc, 2, '🌸 ระเบิดซากุระ!', 1, a.vel);
                 }
               });
             } else {
-              registerHit(t, closest, a.skillMode === 2 ? 1.25 : 1);
+              registerHit(t, closest, a.skillMode === 2 ? 1.25 : 1, null, a.skillMode, a.vel);
             }
             break;
           }
@@ -3629,6 +4963,7 @@
             state.combo = 0;
             updateHUD();
           }
+          if (a.trail) a.trail.detached = true;
           fxGroup.remove(a.mesh);
           arrows.splice(i, 1);
           if (state.arrowsLeft <= 0 && arrows.length === 0) checkRoundProgress();
@@ -3639,32 +4974,119 @@
       if (phoenixObj) {
         phoenixObj.age += dt;
         phoenixObj.mesh.position.z -= dt * 16.5;
-        phoenixObj.mesh.position.y = 2.4 + Math.sin(phoenixObj.age * 7) * 0.45;
-        const flap = Math.sin(phoenixObj.age * 20) * 0.55;
+        phoenixObj.mesh.position.y = 2.45 + Math.sin(phoenixObj.age * 7) * 0.45;
+        const flap = Math.sin(phoenixObj.age * 20) * 0.52;
         phoenixObj.leftWing.rotation.z = flap;
         phoenixObj.rightWing.rotation.z = -flap;
+        if (phoenixObj.halo) phoenixObj.halo.rotation.z += dt * 5;
 
-        if (Math.random() < 0.65) {
-          spawnShatterBurst(phoenixObj.mesh.position, 0xff9ec8, 2);
+        if (phoenixObj.trails) {
+          const pPos = phoenixObj.mesh.position;
+          updateRibbonGeometry(phoenixObj.trails[0], pPos.clone().add(new THREE.Vector3(0, 0, 0.8)));
+          updateRibbonGeometry(phoenixObj.trails[1], pPos.clone().add(new THREE.Vector3(-2.3, Math.sin(flap) * 1.1, 0.3)));
+          updateRibbonGeometry(phoenixObj.trails[2], pPos.clone().add(new THREE.Vector3(2.3, Math.sin(flap) * 1.1, 0.3)));
+        }
+
+        if (Math.random() < 0.78) {
+          spawnShatterBurst(phoenixObj.mesh.position, 0xffd45c, 2);
+          spawnPetalExplosion(phoenixObj.mesh.position, 0xff94c4, 3);
         }
 
         targets.forEach(t => {
           if (!t.alive || phoenixObj.hitSet.has(t)) return;
           const tc = t.hitMesh.getWorldPosition(new THREE.Vector3());
-          if (Math.abs(tc.z - phoenixObj.mesh.position.z) < 2.2) {
+          if (Math.abs(tc.z - phoenixObj.mesh.position.z) < 2.4) {
             phoenixObj.hitSet.add(t);
-            registerHit(t, tc, 3, '🔥 วิหคซากุระ x3!');
+            registerHit(t, tc, 3, '🔥 วิหคซากุระ x3!', 3);
           }
         });
 
         if (phoenixObj.mesh.position.z < -18) {
+          if (phoenixObj.trails) phoenixObj.trails.forEach(tr => { tr.detached = true; });
           fxGroup.remove(phoenixObj.mesh);
           phoenixObj = null;
           checkRoundProgress();
         }
       }
 
-      // 6. Update Shatter Shards & Shockwaves
+      // 6. Update Impact Lights, Ribbon Trails, Starbursts, Portals, Burst Petals, Shards & Shockwaves
+      for (let i = 0; i < impactLights.length; i++) {
+        const slot = impactLights[i];
+        if (slot.age < slot.dur) {
+          slot.age += rawDt;
+          const k = Math.max(0, 1 - slot.age / slot.dur);
+          slot.light.intensity = slot.peak * k * k;
+        } else {
+          slot.light.intensity = 0;
+        }
+      }
+
+      for (let i = ribbonTrails.length - 1; i >= 0; i--) {
+        const tr = ribbonTrails[i];
+        if (tr.detached) {
+          tr.fadeAge += rawDt;
+          const k = Math.max(0, 1 - tr.fadeAge / tr.fadeDur);
+          tr.mat.opacity = k * 0.9;
+          updateRibbonGeometry(tr, null);
+          if (tr.fadeAge >= tr.fadeDur) {
+            fxGroup.remove(tr.mesh);
+            tr.geo.dispose();
+            tr.mat.dispose();
+            ribbonTrails.splice(i, 1);
+          }
+        }
+      }
+
+      for (let i = starbursts.length - 1; i >= 0; i--) {
+        const sb = starbursts[i];
+        sb.age += rawDt;
+        const t = sb.age / sb.dur;
+        sb.mesh.lookAt(camera.position);
+        const sc = t < 0.25 ? (0.3 + (t / 0.25) * sb.maxScale) : sb.maxScale * (1 - (t - 0.25) * 0.35);
+        sb.mesh.scale.setScalar(Math.max(0.01, sc));
+        sb.mesh.material.opacity = Math.max(0, 1 - t);
+        if (sb.age >= sb.dur) {
+          fxGroup.remove(sb.mesh);
+          sb.mesh.geometry.dispose();
+          sb.mesh.material.dispose();
+          starbursts.splice(i, 1);
+        }
+      }
+
+      for (let i = magicPortals.length - 1; i >= 0; i--) {
+        const mp = magicPortals[i];
+        mp.age += rawDt;
+        const t = mp.age / mp.dur;
+        mp.mesh.rotation.z += rawDt * 2.8;
+        const openScale = t < 0.18 ? (t / 0.18) : (t > 0.72 ? (1 - (t - 0.72) / 0.28) : 1.0);
+        mp.mesh.scale.setScalar(Math.max(0.01, openScale));
+        mp.mesh.material.opacity = Math.max(0, openScale * 0.95);
+        if (mp.age >= mp.dur) {
+          fxGroup.remove(mp.mesh);
+          mp.mesh.geometry.dispose();
+          mp.mesh.material.dispose();
+          magicPortals.splice(i, 1);
+        }
+      }
+
+      for (let i = burstPetals.length - 1; i >= 0; i--) {
+        const bp = burstPetals[i];
+        bp.age += dt;
+        bp.vel.y -= 3.6 * dt;
+        bp.vel.multiplyScalar(0.985);
+        bp.mesh.position.addScaledVector(bp.vel, dt);
+        bp.mesh.rotation.x += bp.rot.x * dt;
+        bp.mesh.rotation.y += bp.rot.y * dt;
+        bp.mesh.rotation.z += bp.rot.z * dt;
+        const lr = Math.max(0, 1 - bp.age / bp.life);
+        bp.mesh.material.opacity = lr;
+        if (bp.age >= bp.life) {
+          fxGroup.remove(bp.mesh);
+          bp.mesh.material.dispose();
+          burstPetals.splice(i, 1);
+        }
+      }
+
       for (let i = shards.length - 1; i >= 0; i--) {
         const s = shards[i];
         s.age += dt;
@@ -3714,7 +5136,7 @@
         }
       }
 
-      // 8. Camera Modes (Title Scenic Valley Angle / 3rd-Person / Scenic Wide / 360° Orbit)
+      // 8. Camera Modes
       if (state.phase === 'title' || state.phase === 'summary') {
         const desired = new THREE.Vector3(7.8 + Math.sin(elapsed * 0.25) * 0.9, 5.1, 12.2);
         camera.position.lerp(desired, dt * 4);
@@ -3731,7 +5153,6 @@
         camera.position.lerp(desired, dt * 5.5);
         camera.lookAt(-0.8, 2.1, -5.0);
       } else {
-        // 3rd-Person Over-The-Shoulder Camera behind Chibi Miko (zooms slightly when charging!)
         const zoomIn = state.chargeVal * 1.15;
         const desired = new THREE.Vector3(
           0.95 + state.ndc.x * 0.85,
@@ -3755,7 +5176,6 @@
       composer.render();
     }
 
-    // Initial setup & start animation safely
     spawnRoundTargets(1);
     applyLightingMood('sun');
     updateHUD();
